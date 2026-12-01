@@ -335,7 +335,7 @@ public class RainbowGame : MonoBehaviour
         {
             int idx = i;
             GameObject buttonGo = new GameObject("Color_" + idx,
-                typeof(RectTransform), typeof(Image), typeof(Button), typeof(RainbowWheelTouch));
+                typeof(RectTransform), typeof(Image), typeof(Button));
             buttonGo.transform.SetParent(barRect, false);
             RectTransform rect = buttonGo.GetComponent<RectTransform>();
             rect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -357,8 +357,19 @@ public class RainbowGame : MonoBehaviour
             button.transition = Selectable.Transition.None;
             button.onClick.AddListener(delegate { SelectColor(idx); });
 
-            RainbowWheelTouch touch = buttonGo.GetComponent<RainbowWheelTouch>();
-            touch.Owner = this;
+            // 用 Unity 内置 EventTrigger 做按下/抬起屏蔽，
+            // 不引入额外脚本文件，避免自定义组件未被导入导致编译失败
+            EventTrigger trigger = buttonGo.AddComponent<EventTrigger>();
+
+            EventTrigger.Entry downEntry = new EventTrigger.Entry();
+            downEntry.eventID = EventTriggerType.PointerDown;
+            downEntry.callback.AddListener(delegate(BaseEventData data) { SetWheelPointer(true); });
+            trigger.triggers.Add(downEntry);
+
+            EventTrigger.Entry upEntry = new EventTrigger.Entry();
+            upEntry.eventID = EventTriggerType.PointerUp;
+            upEntry.callback.AddListener(delegate(BaseEventData data) { SetWheelPointer(false); });
+            trigger.triggers.Add(upEntry);
         }
 
         // 状态文字沿用场景里已有的中文字体资产，避免出现方块字
