@@ -53,15 +53,21 @@ public class RangeActor : MonoBehaviour
         GameObject closestEnemy = null;
         float closestDistance = Mathf.Infinity;
         Vector2 characterPosition = firePoint.position;
+        int activeColor = RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
 
         foreach (GameObject enemy in enemies)
         {
             Vector2 enemyPosition = enemy.transform.position;
             float distance = Vector2.Distance(characterPosition, enemyPosition);
 
-            if (distance < closestDistance)
+            // 七色轮转：同色目标优先锁定，其余敌人按距离作为兜底
+            Enemy enemyComponent = enemy.GetComponent<Enemy>();
+            bool sameColor = enemyComponent != null && enemyComponent.ColorIndex == activeColor;
+            float score = sameColor ? distance : distance + 1000f;
+
+            if (score < closestDistance)
             {
-                closestDistance = distance;
+                closestDistance = score;
                 closestEnemy = enemy;
             }
         }
@@ -87,6 +93,18 @@ public class RangeActor : MonoBehaviour
             // Instantiate a bullet at the fire point position with the calculated rotation
             GameObject bullet = Instantiate(bulletPrefab, firePoint.position, Quaternion.AngleAxis(angle, Vector3.forward));
             bullet.transform.SetParent(FindAnyObjectByType<PoolBullet>().transform);
+
+            // 七色轮转：子弹带当前色，同色高伤、异色低伤
+            int shotColor = RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
+            RainbowBullet rainbowBullet = bullet.AddComponent<RainbowBullet>();
+            rainbowBullet.ColorIndex = shotColor;
+            rainbowBullet.Damage = 5f;
+            SpriteRenderer bulletSprite = bullet.GetComponent<SpriteRenderer>();
+            if (bulletSprite != null && shotColor >= 0)
+            {
+                bulletSprite.color = RainbowGame.Palette[shotColor];
+            }
+
             // Set the bullet's velocity to move in the calculated direction
             Rigidbody2D bulletRigidbody = bullet.GetComponent<Rigidbody2D>();
             bulletRigidbody.velocity = direction * bulletSpeed;

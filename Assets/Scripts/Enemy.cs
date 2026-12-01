@@ -24,6 +24,10 @@ public class Enemy : MonoBehaviour
     internal bool foundClosestObject = false; // Add a flag to track if the closest object is found
     private bool defeated = false;  // 彩虹闯关：死亡结算只做一次
 
+    // 七色轮转：每个敌人自带颜色，头顶色珠让玩家可以观察并切色
+    internal int ColorIndex = -1;
+    private SpriteRenderer colorBadge;
+
     [Header("Strings manager")]
     internal string[] tagsToSearch = {"Barel" ,"Player" };
 
@@ -47,6 +51,55 @@ public class Enemy : MonoBehaviour
         animationController.AnimationState.SetAnimation(0, "walk", true);
         pathFinding.endReachedDistance = managerPosition.StopDistance;
         PositionFollow = managerPosition.ListPosition[Random.Range(0, managerPosition.ListPosition.Length)].gameObject;
+        AssignRainbowColor();
+    }
+
+    /// <summary>按本关已解锁的颜色数随机上色，并在头顶挂一个色珠。</summary>
+    private void AssignRainbowColor()
+    {
+        RainbowGame rainbow = RainbowGame.Instance != null ? RainbowGame.Instance : RainbowGame.Ensure();
+        int paletteSize = rainbow != null ? Mathf.Max(1, rainbow.PaletteSize) : 2;
+        ColorIndex = Random.Range(0, paletteSize);
+
+        GameObject badge = new GameObject("ColorBadge");
+        badge.transform.SetParent(transform, false);
+        badge.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+        badge.transform.localScale = new Vector3(0.55f, 0.55f, 1f);
+        colorBadge = badge.AddComponent<SpriteRenderer>();
+        colorBadge.sprite = RainbowGame.DotSprite;
+        colorBadge.color = RainbowGame.Palette[ColorIndex];
+        colorBadge.sortingOrder = 20;
+    }
+
+    /// <summary>按攻击者颜色结算伤害：同色 2.2 倍，异色 0.4 倍。</summary>
+    internal void ApplyRainbowDamage(float baseDamage, int attackerColorIndex)
+    {
+        if (ColorIndex < 0) AssignRainbowColor();
+        bool sameColor = attackerColorIndex == ColorIndex;
+        HealthValue -= baseDamage * (sameColor ? 2.2f : 0.4f);
+
+        RainbowGame rainbow = RainbowGame.Instance;
+        if (rainbow != null)
+        {
+            rainbow.RegisterHit(sameColor);
+            if (sameColor && colorBadge != null) StartCoroutine(BadgeFlash());
+        }
+    }
+
+    /// <summary>彩虹波伤害无视颜色，始终全额结算。</summary>
+    internal void ApplyWaveDamage(float amount)
+    {
+        HealthValue -= amount;
+        if (colorBadge != null) StartCoroutine(BadgeFlash());
+    }
+
+    private IEnumerator BadgeFlash()
+    {
+        if (colorBadge == null) yield break;
+        Color original = colorBadge.color;
+        colorBadge.color = Color.white;
+        yield return new WaitForSeconds(0.1f);
+        if (colorBadge != null) colorBadge.color = original;
     }
 
     private void Update()
@@ -79,15 +132,18 @@ public class Enemy : MonoBehaviour
         if (HealthValue <= 0 && !defeated)
         {
             defeated = true;
+            RainbowGame rainbow = RainbowGame.Instance;
+            if (rainbow != null) rainbow.RegisterKill(ColorIndex);
+
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
             if (Manager != null)
             {
-                Manager.OnEnemyDefeated();
                 if (Manager.TotalRound < Manager.EnergyCap)
                 {
                     (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
                     Manager.TotalRound += 1;
                 }
+                Manager.OnEnemyDefeated();
             }
             Destroy(gameObject);
         }
@@ -163,9 +219,15 @@ public class Enemy : MonoBehaviour
         if (collision.CompareTag("Bullet"))
         {
             GetComponent<AudioSource>().Play();
-            HealthValue -= 5f;
+
+            // 七色轮转：子弹颜色决定伤害倍率，只有同色命中才回能
+            RainbowBullet rainbowBullet = collision.GetComponent<RainbowBullet>();
+            int bulletColor = rainbowBullet != null ? rainbowBullet.ColorIndex : -1;
+            float bulletDamage = rainbowBullet != null ? rainbowBullet.Damage : 5f;
+            ApplyRainbowDamage(bulletDamage, bulletColor);
+
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
-            if(Manager.TotalRound < Manager.EnergyCap)
+            if (bulletColor == ColorIndex && Manager != null && Manager.TotalRound < Manager.EnergyCap)
             {
                 (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
                 Manager.TotalRound += 1;

@@ -33,17 +33,10 @@ public class LevelManager : MonoBehaviour
     internal int TotalMover = 0;
     internal int StartMoving = 0;
 
-    // 彩虹小径闯关：连击闯关机制
-    // 与「晚风轻拂沙洲」的无尽防守不同，本作按关卡推进，
-    // 连续击败敌人会累积连击，每 3 连击额外返还彩虹能量，鼓励主动进攻。
+    // 七色轮转：连击、切色与彩虹波统一由 RainbowGame 结算，
+    // 本类只保留本关能量与关卡推进，避免两套机制叠加。
     [Header("彩虹闯关")]
-    internal int RainbowCombo = 0;
-    internal int MaxRainbowCombo = 0;
     internal int EnergyCap = 130;
-    private float comboTimer = 0f;
-    private const float ComboWindow = 3.5f;
-    private const int ComboStep = 3;
-    private const int ComboReward = 2;
 
     [Header("Internal Objects")]
     private Camera mainCamera;
@@ -76,15 +69,15 @@ public class LevelManager : MonoBehaviour
     public GameObject UIShowing;
     private void Start()
     {
+        // 七色轮转：先建轮盘，后续敌人生成时才能读到本关已解锁的颜色数
+        RainbowGame.Ensure();
+
         // 彩虹闯关：每关能量上限随关卡小幅增长（110 → 130），
         // 让后段关卡有更多布置余地，同时保持关卡之间的节奏差异。
         int level = PlayerPrefs.GetInt("Level") + 1;
         EnergyCap = Mathf.Clamp(110 + level * 5, 110, 130);
         TotalRound = EnergyCap;
         StartMoving = TotalRound;
-        RainbowCombo = 0;
-        MaxRainbowCombo = 0;
-        comboTimer = 0f;
         CloudUI.gameObject.SetActive(true);StartCoroutine(LoadingInactive());
         UILevel.text = "彩虹第 " + level + " 关";
         FinderManager.scanOnStartup = true;
@@ -105,7 +98,8 @@ public class LevelManager : MonoBehaviour
         // 设置面板打开时不响应操作；按住 Dron（看广告回能量）时不响应，避免顺带丢出一颗子弹
         if (mousePosition.y > -5.883055f
             && FindAnyObjectByType<ComponentnUI>().CheckSettings == false
-            && EnergyManager.IsPointerOverEnergy == false)
+            && EnergyManager.IsPointerOverEnergy == false
+            && (RainbowGame.Instance == null || !RainbowGame.Instance.PointerOnWheel))
         {
             if (AccebeltityToTouch && SelectedMode)
             {
@@ -127,33 +121,20 @@ public class LevelManager : MonoBehaviour
         }
         if (EnemyItsIN) { Debug.Log("You Lose"); }
 
-        // 彩虹连击窗口：超时归零，避免跨波次累积
-        if (RainbowCombo > 0)
-        {
-            comboTimer -= Time.deltaTime;
-            if (comboTimer <= 0f)
-            {
-                RainbowCombo = 0;
-                ManagerUI();
-            }
-        }
     }
 
     /// <summary>
-    /// 敌人被击败时由 Enemy 调用。连续击败累积连击，每 3 连返还 2 点彩虹能量。
-    /// 这条是「彩虹小径闯关」区别于无尽防守的核心机制：玩家有理由主动进攻，而不是只堆防线。
+    /// 敌人被击败时由 Enemy 调用（回能与特效已在 Enemy 内完成）。
+    /// 连击、切色与彩虹波统一由 RainbowGame 负责，这里只刷新 HUD。
     /// </summary>
     internal void OnEnemyDefeated()
     {
-        RainbowCombo++;
-        comboTimer = ComboWindow;
-        if (RainbowCombo > MaxRainbowCombo) MaxRainbowCombo = RainbowCombo;
+        RefreshHUD();
+    }
 
-        if (RainbowCombo % ComboStep == 0)
-        {
-            TotalRound = Mathf.Min(EnergyCap, TotalRound + ComboReward);
-            Debug.Log($"[彩虹连击] {RainbowCombo} 连击，返还 {ComboReward} 点能量");
-        }
+    /// <summary>供 RainbowGame 的彩虹波回能后刷新 HUD。</summary>
+    internal void RefreshHUD()
+    {
         ManagerUI();
     }
     private void LateUpdate()
@@ -254,10 +235,8 @@ public class LevelManager : MonoBehaviour
     {
         if (BarFilling == null || ValueActive == null) return;
         BarFilling.fillAmount = Mathf.Clamp01((float)TotalRound / Mathf.Max(1, StartMoving));
-        // 连击达到 2 以上时显示 ×N，让差异化机制在 HUD 上可见
-        ValueActive.text = RainbowCombo >= 2
-            ? TotalRound + "/" + StartMoving + "  ×" + RainbowCombo
-            : TotalRound + "/" + StartMoving;
+        // 连击与当前色由 RainbowStatus 单独显示，能量条只负责数值
+        ValueActive.text = TotalRound + "/" + StartMoving;
     }
     void ManagerMouseClickable()
     {

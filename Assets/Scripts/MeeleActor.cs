@@ -185,7 +185,9 @@ public class MeeleActor : MonoBehaviour
         yield return new WaitForSeconds(Random.Range(0.5f, 1));
         if (obj != null && obj.GetComponent<Enemy>() != null)
         {
-            obj.GetComponent<Enemy>().HealthValue -= 25f;
+            // 七色轮转：近战也按当前色结算，同色 2.2 倍
+            int meleeColor = RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
+            obj.GetComponent<Enemy>().ApplyRainbowDamage(25f, meleeColor);
         }
         StartCoroutine(HittingObjects(hittingObject));
     }
