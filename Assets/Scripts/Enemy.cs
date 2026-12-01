@@ -22,6 +22,7 @@ public class Enemy : MonoBehaviour
     internal bool dead = true;
     internal bool attack = true;
     internal bool foundClosestObject = false; // Add a flag to track if the closest object is found
+    private bool defeated = false;  // 彩虹闯关：死亡结算只做一次
 
     [Header("Strings manager")]
     internal string[] tagsToSearch = {"Barel" ,"Player" };
@@ -74,13 +75,19 @@ public class Enemy : MonoBehaviour
             }
         }
 
-        if (HealthValue <= 0)
+        // 彩虹闯关：用 defeated 防止同一帧重复结算（原逻辑每帧满足 HealthValue<=0 都会触发）
+        if (HealthValue <= 0 && !defeated)
         {
+            defeated = true;
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
-            if (Manager.TotalRound < 130)
+            if (Manager != null)
             {
-                (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
-                Manager.TotalRound += 1;
+                Manager.OnEnemyDefeated();
+                if (Manager.TotalRound < Manager.EnergyCap)
+                {
+                    (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
+                    Manager.TotalRound += 1;
+                }
             }
             Destroy(gameObject);
         }
@@ -128,7 +135,7 @@ public class Enemy : MonoBehaviour
             if (attack)
             {
                 LevelManager Manager = FindAnyObjectByType<LevelManager>();
-                if (Manager.TotalRound < 130)
+                if (Manager.TotalRound < Manager.EnergyCap)
                 {
                     (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
                     Manager.TotalRound += 1;
@@ -158,7 +165,7 @@ public class Enemy : MonoBehaviour
             GetComponent<AudioSource>().Play();
             HealthValue -= 5f;
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
-            if(Manager.TotalRound < 130)
+            if(Manager.TotalRound < Manager.EnergyCap)
             {
                 (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
                 Manager.TotalRound += 1;
