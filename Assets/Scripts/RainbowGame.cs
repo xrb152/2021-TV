@@ -46,6 +46,7 @@ public class RainbowGame : MonoBehaviour
 
     private Image[] colorButtons;
     private Outline[] colorOutlines;
+    private Image[] chainDots;
     private TextMeshProUGUI statusText;
     private Image flashImage;
     private TMP_FontAsset statusFont;
@@ -152,6 +153,7 @@ public class RainbowGame : MonoBehaviour
 
         CurrentColorIndex = index;
         RefreshButtonStates();
+        RefreshChainDots();
         RefreshStatus();
     }
 
@@ -180,6 +182,7 @@ public class RainbowGame : MonoBehaviour
 
         Chain++;
         if (Chain > BestChain) BestChain = Chain;
+        RefreshChainDots();
 
         if (Chain >= ChainForWave)
         {
@@ -193,6 +196,7 @@ public class RainbowGame : MonoBehaviour
     private void TriggerRainbowWave()
     {
         Chain = 0;
+        RefreshChainDots();
 
         LevelManager level = FindAnyObjectByType<LevelManager>();
         if (level != null)
@@ -262,6 +266,22 @@ public class RainbowGame : MonoBehaviour
             {
                 colorOutlines[i].enabled = selected;
             }
+        }
+    }
+
+    /// <summary>状态文字下方的五连击进度点，直观显示距离彩虹波还差几连。</summary>
+    private void RefreshChainDots()
+    {
+        if (chainDots == null) return;
+        for (int i = 0; i < chainDots.Length; i++)
+        {
+            if (chainDots[i] == null) continue;
+            bool lit = i < Chain;
+            chainDots[i].color = lit
+                ? Palette[CurrentColorIndex]
+                : new Color(0.25f, 0.25f, 0.3f, 0.55f);
+            float scale = lit ? 1.15f : 0.85f;
+            chainDots[i].transform.localScale = new Vector3(scale, scale, 1f);
         }
     }
 
@@ -392,7 +412,27 @@ public class RainbowGame : MonoBehaviour
         statusText.color = new Color(1f, 1f, 1f, 0.96f);
         statusText.raycastTarget = false;
 
+        // 五连击进度点，位于状态文字下方
+        chainDots = new Image[ChainForWave];
+        for (int i = 0; i < ChainForWave; i++)
+        {
+            GameObject dotGo = new GameObject("ChainDot_" + i,
+                typeof(RectTransform), typeof(Image));
+            dotGo.transform.SetParent(canvasGo.transform, false);
+            RectTransform dotRect = dotGo.GetComponent<RectTransform>();
+            dotRect.anchorMin = new Vector2(0.5f, 0.755f);
+            dotRect.anchorMax = new Vector2(0.5f, 0.755f);
+            dotRect.sizeDelta = new Vector2(38f, 38f);
+            dotRect.anchoredPosition = new Vector2(
+                (i - (ChainForWave - 1) * 0.5f) * 52f, 0f);
+            Image dot = dotGo.GetComponent<Image>();
+            dot.sprite = DotSprite;
+            dot.raycastTarget = false;
+            chainDots[i] = dot;
+        }
+
         RefreshButtonStates();
+        RefreshChainDots();
     }
 
     private static Sprite CreateDotSprite()

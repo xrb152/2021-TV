@@ -25,9 +25,29 @@ public class UIManager : MonoBehaviour
     public Image IconRight;
     public Image IconCenter;
 
+    // 选中态描边跟随七色轮盘的当前色，让 UI 与新玩法联动
+    private Image[] selectionFrames;
+    private Outline[] selectionOutlines;
+
     void Start()
     {
         ReactiveAll();
+
+        selectionFrames = new Image[] { UILeft, UICenter, UIRight };
+        selectionOutlines = new Outline[selectionFrames.Length];
+        for (int i = 0; i < selectionFrames.Length; i++)
+        {
+            if (selectionFrames[i] == null) continue;
+            Outline outline = selectionFrames[i].GetComponent<Outline>();
+            if (outline == null)
+            {
+                outline = selectionFrames[i].gameObject.AddComponent<Outline>();
+            }
+            outline.effectDistance = new Vector2(6f, 6f);
+            outline.effectColor = RainbowGame.CurrentColor;
+            outline.enabled = false;
+            selectionOutlines[i] = outline;
+        }
     }
     private void Update()
     {
@@ -45,6 +65,18 @@ public class UIManager : MonoBehaviour
         {
             UIRight.transform.localScale = new Vector3(1f, 1f, 1f);
             UIRight.sprite = UIInactive;
+        }
+
+        if (selectionFrames == null || selectionOutlines == null) return;
+        for (int i = 0; i < selectionFrames.Length; i++)
+        {
+            if (selectionFrames[i] == null || selectionOutlines[i] == null) continue;
+            bool selected = selectionFrames[i].sprite == UIActive;
+            selectionOutlines[i].enabled = selected;
+            if (selected)
+            {
+                selectionOutlines[i].effectColor = RainbowGame.CurrentColor;
+            }
         }
     }
     void ReactiveAll()
