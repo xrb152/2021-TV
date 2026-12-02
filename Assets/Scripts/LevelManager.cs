@@ -499,11 +499,18 @@ public class LevelManager : MonoBehaviour
         // UIManager 选中单位时会把 prefab 的 rotation 改成 (-90,0,0)，
         // 若照 prefab 的朝向生成，升上来的新外观会跟原来的摆向不一致。
         Quaternion rot = target.transform.rotation;
+        // 左右朝向是靠 localScale.x = -1 做的镜像，新生成的 prefab 默认是 +1，
+        // 不继承的话每次升级都会当场翻个身。
+        Vector3 scale = target.transform.localScale;
 
         // 用下一个外观替换旧单位
         Destroy(target.gameObject);
         GameObject upgraded = Instantiate(nextPrefab, at, rot);
         if (parent != null) upgraded.transform.SetParent(parent);
+        upgraded.transform.localScale = new Vector3(
+            Mathf.Sign(scale.x == 0f ? 1f : scale.x) * Mathf.Abs(nextPrefab.transform.localScale.x),
+            Mathf.Abs(nextPrefab.transform.localScale.y),
+            Mathf.Abs(nextPrefab.transform.localScale.z));
 
         MergeUnit unit = upgraded.GetComponent<MergeUnit>();
         if (unit == null) unit = upgraded.AddComponent<MergeUnit>();
@@ -522,7 +529,7 @@ public class LevelManager : MonoBehaviour
         AutorizatedSpawn = false;
         OldObject = upgraded.transform;
 
-        Debug.Log($"[合成] {target.Kind} 升到 Lv{newLevel}，伤害×{unit.DamageMul:F2}");
+        Debug.Log($"[合成] {unit.Kind} 升到 Lv{newLevel}，伤害×{unit.DamageMul:F2}");
         return true;
     }
 

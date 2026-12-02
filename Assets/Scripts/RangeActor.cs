@@ -24,21 +24,43 @@ public class RangeActor : MonoBehaviour
     private string attackAnim = "attack_range_6_7";
     private string idleAnim = "idle";
     private bool animResolved = false;
+    private bool idleStarted = false;
+    private string currentAnim = "";
 
     [Header("Boolean Manager")]
     private bool isShooting = false;
+    private bool warnedNoBullet = false;
+
+    /// <summary>当前朝向：1 = 原始方向，-1 = 水平镜像</summary>
+    private float facing = 1f;
+
     private void Awake()
     {
         animationController = GetComponentInChildren<SkeletonAnimation>();
         EnsureAnimations();
         PlaySafe(idleAnim, true);
+        if (animResolved) idleStarted = true;
     }
     private void Update()
     {
-        if(CurrentHealth <= 0) { Destroy(this.gameObject);}
+        if(CurrentHealth <= 0) { Destroy(this.gameObject); return; }
+
+        // Awake 时骨架可能还没建好（SkeletonAnimation 在自己 Awake 里 Initialize），
+        // 那时播不了 idle，单位会一直僵在默认姿势 —— 每帧补一次，成功后就不再来。
+        if (!idleStarted)
+        {
+            EnsureAnimations();
+            if (animResolved)
+            {
+                PlaySafe(idleAnim, true);
+                idleStarted = true;
+            }
+        }
+
         if (isShooting) return;
         GameObject[] enemies = GameObject.FindGameObjectsWithTag("Enermy");
-        if (enemies.Length > 0 && FindAnyObjectByType<LevelManager>().EnemyEnterd == true)
+        LevelManager manager = FindAnyObjectByType<LevelManager>();
+        if (enemies.Length > 0 && manager != null && manager.EnemyEnterd == true)
         {
             Shoot();
         }
@@ -49,7 +71,7 @@ public class RangeActor : MonoBehaviour
     /// <summary>
     /// 每套骨骼的动画名并不统一：
     ///   character_mini_range → idle / attack_range_1_2 / attack_range_3_4 / attack_range_5 / attack_range_6_7 ...
-    ///   rocket（r6 那只“坦克”）→ 只有 idle / attack / die
+    ///   rocket（r6 那只"坦克"）→ 只有 idle / attack / die
     /// 原来代码把 "attack_range_6_7" 写死，遇到 rocket 骨骼时
     /// Spine 的 AnimationState.SetAnimation(int,string,bool) 会直接
     /// throw ArgumentException("Animation not found")，协程当场中断，
@@ -88,9 +110,11 @@ public class RangeActor : MonoBehaviour
     private void PlaySafe(string animName, bool loop)
     {
         if (animationController == null || string.IsNullOrEmpty(animName)) return;
+        if (currentAnim == animName) return;
         try
         {
             animationController.AnimationState.SetAnimation(0, animName, loop);
+            currentAnim = animName;
         }
         catch (System.Exception e)
         {
@@ -106,6 +130,7 @@ public class RangeActor : MonoBehaviour
         GameObject closestEnemy = FindClosestEnemy();
         if (closestEnemy != null && FindAnyObjectByType<LevelManager>().EnemyEnterd == true)
         {
+            FaceTowards(closestEnemy.transform.position);
             // Start the shooting delay coroutine
             StartCoroutine(ShootingDelay(closestEnemy));
         }
@@ -134,6 +159,24 @@ public class RangeActor : MonoBehaviour
         return closestEnemy;
     }
 
+    /// <summary>
+    /// 转身：只翻 Spine 视觉节点，不动根节点。
+    /// 远程单位原来完全不会转身，合成出来的兵经常背对最近的那只敌人开火。
+    /// </summary>
+    private void FaceTowards(Vector3 worldPos)
+    {
+        if (animationController == null) return;
+        float dx = worldPos.x - transform.position.x;
+        if (Mathf.Abs(dx) < 0.05f) return;
+
+        float want = dx > 0f ? -1f : 1f;
+        if (Mathf.Approximately(want, facing)) return;
+
+        facing = want;
+        Transform visual = animationController.transform;
+        Vector3 s = visual.localScale;
+        visual.localScale = new Vector3(want * Mathf.Abs(s.x == 0f ? 1f : s.x), s.y, s.z);
+    }
 
     private IEnumerator ShootingDelay(GameObject closestEnemy)
     {
@@ -168,15 +211,27 @@ public class RangeActor : MonoBehaviour
     /// </summary>
     private void FireBullet(GameObject closestEnemy)
     {
-        if (closestEnemy == null || bulletPrefab == null || firePoint == null) return;
+        if (closestEnemy == null) return;
+        if (bulletPrefab == null)
+        {
+            if (!warnedNoBullet)
+            {
+                warnedNoBullet = true;
+                Debug.LogWarning($"[远程] {name} 的 bulletPrefab 是空的，无法开火");
+            }
+            return;
+        }
+
+        // 没有枪口就退化成从身体中心发射：宁可子弹位置差一点，也不要站着不打
+        Vector3 muzzle = firePoint != null ? firePoint.position : transform.position;
 
         try
         {
-            Vector2 direction = closestEnemy.transform.position - firePoint.position;
+            Vector2 direction = closestEnemy.transform.position - muzzle;
             direction.Normalize();
             float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
             // Instantiate a bullet at the fire point position with the calculated rotation
-            GameObject bullet = Instantiate(bulletPrefab, firePoint.position, Quaternion.AngleAxis(angle, Vector3.forward));
+            GameObject bullet = Instantiate(bulletPrefab, muzzle, Quaternion.AngleAxis(angle, Vector3.forward));
 
             PoolBullet pool = FindAnyObjectByType<PoolBullet>();
             if (pool != null) bullet.transform.SetParent(pool.transform);

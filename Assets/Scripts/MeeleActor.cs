@@ -7,7 +7,6 @@ using UnityEngine;
 using TMPro;
 using Spine.Unity;
 using Spine;
-using static UnityEngine.GraphicsBuffer;
 
 public class MeeleActor : MonoBehaviour
 {
@@ -31,29 +30,41 @@ public class MeeleActor : MonoBehaviour
     internal bool itsAttack = true;
     internal bool itsRun = true;
     internal bool followRandomly = false;
-    internal bool LeftChecker = true;
-    internal bool RightChecker = true;
 
     private GameObject followingObject;
     private GameObject hittingObject;
+
+    /// <summary>当前朝向：1 = 原始方向，-1 = 水平镜像</summary>
+    private float facing = 1f;
+    /// <summary>是否已经把自己计入目标敌人的 CurrentAttack 配额（配额上限 3）</summary>
+    private bool registered = false;
+    /// <summary>当前正在播放的动画名，避免每帧重复 SetAnimation</summary>
+    private string currentAnim = "";
+    /// <summary>当前播放的是不是攻击动作（攻击期间不要被待机兜底抢走）</summary>
+    private bool inAttackAnim = false;
 
     private void Awake()
     {
         destinationSetter = GetComponent<AIDestinationSetter>();
         managerPosition = FindAnyObjectByType<CharManager>();
-        animations = transform.GetComponentInChildren<SkeletonAnimation>();
+        animations = GetComponentInChildren<SkeletonAnimation>();
         pathFinding = GetComponent<AIPath>();
         spriteTransform = GetComponent<Transform>();
     }
 
     private void Start()
     {
-        pathFinding.endReachedDistance = managerPosition.StopDistance;
-        listActiveEnemy = GameObject.FindGameObjectsWithTag("Enermy");
+        if (pathFinding != null && managerPosition != null)
+        {
+            pathFinding.endReachedDistance = managerPosition.StopDistance;
+        }
+        RefreshEnemyList();
     }
 
     private void Update()
     {
+        if (listActiveEnemy == null) RefreshEnemyList();
+
         if (listActiveEnemy.Length > 0)
         {
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
@@ -65,24 +76,20 @@ public class MeeleActor : MonoBehaviour
             }
             else if (followingObject != null && followRandomly == false)
             {
-                Vector3 direction = followingObject.transform.position - transform.position;
+                // 朝向每帧都跟着目标走。原来是 LeftChecker/RightChecker 各锁一次，
+                // 翻过两次以后就永远不再翻 —— 长命的合成单位就会歪着头站在场上。
+                FaceTowards(followingObject.transform.position);
 
-                // Flip the character's sprite based on the direction
-                if (direction.x > 0 && LeftChecker)
-                {
-                    spriteTransform.localScale = new Vector3(-1f, 1f, 1f); LeftChecker = false;
-                }
-                else if (direction.x < 0 && RightChecker)
-                {
-                    spriteTransform.localScale = new Vector3(1f, 1f, 1f);RightChecker = false;
-                }
-                /////////////////
                 if (followingObject != null && followingObject.GetComponent<Enemy>() != null && followingObject.GetComponent<Enemy>().CurrentAttack < 3)
                 {
-                    if (Manager.EnemyEnterd)
+                    if (Manager != null && Manager.EnemyEnterd)
                     {
-                        animations.AnimationState.SetAnimation(0, "run", true);
-                        followingObject.GetComponent<Enemy>().CurrentAttack += 1;
+                        PlayAnim("run", true);
+                        if (!registered)
+                        {
+                            registered = true;
+                            followingObject.GetComponent<Enemy>().CurrentAttack += 1;
+                        }
 
                         destinationSetter.target = followingObject.transform;
                         destinationSetter.enabled = true;
@@ -93,7 +100,9 @@ public class MeeleActor : MonoBehaviour
                 }
                 else
                 {
-                    followingObject = null;
+                    // 目标被别人抢满 / 已经死了：把配额还回去再放手，
+                    // 否则 CurrentAttack 只涨不跌，场上敌人很快全部"饱和"。
+                    ReleaseTarget();
                 }
 
                 bool allObjectsMeetCondition = true;
@@ -114,7 +123,7 @@ public class MeeleActor : MonoBehaviour
                 else if (followingObject != null && followingObject.GetComponent<Enemy>() != null && followingObject.GetComponent<Enemy>().CurrentAttack > 3)
                 {
                     // At least one object does not meet the condition
-                    followingObject = null;
+                    ReleaseTarget();
                     followRandomly = false;
                 }
             }
@@ -122,25 +131,101 @@ public class MeeleActor : MonoBehaviour
             {
                 if (followingObject != null)
                 {
+                    FaceTowards(followingObject.transform.position);
                     destinationSetter.target = followingObject.transform;
                     destinationSetter.enabled = true;
                 }
             }
+
+            // 有敌人但一个都追不了（配额满了 / 目标刚死）时，至少播 idle，
+            // 不要停在上一次的攻击姿势上，看起来就像单位卡死了。
+            if (!inAttackAnim && !Chasing()) PlayIdle();
         }
         else if (itsIdle)
         {
-            animations.AnimationState.SetAnimation(0, "idle", true);
+            PlayIdle();
             itsAttack = true;
             itsRun = true;
             itsIdle = false;
         }
 
-        listActiveEnemy = GameObject.FindGameObjectsWithTag("Enermy"); // Moved outside the else if (itsIdle == false) block
+        RefreshEnemyList(); // Moved outside the else if (itsIdle == false) block
+    }
+
+    private void RefreshEnemyList()
+    {
+        listActiveEnemy = GameObject.FindGameObjectsWithTag("Enermy");
+        if (listActiveEnemy == null) listActiveEnemy = new GameObject[0];
+    }
+
+    /// <summary>是不是真的在往目标走（有目标且寻路开启）</summary>
+    private bool Chasing()
+    {
+        return followingObject != null && destinationSetter != null && destinationSetter.enabled;
+    }
+
+    /// <summary>
+    /// 释放当前目标：把计入 Enemy.CurrentAttack 的配额还回去。
+    /// 合成守卫每次升级都会 Destroy 旧单位，原来只在 OnDestroy 里按
+    /// followingObject 是否为 null 决定还不还，配额只涨不跌，
+    /// 几轮之后场上敌人全部 CurrentAttack >= 3，近战兵就集体不追人了。
+    /// </summary>
+    private void ReleaseTarget()
+    {
+        if (followingObject != null)
+        {
+            Enemy enemy = followingObject.GetComponent<Enemy>();
+            if (registered && enemy != null && enemy.CurrentAttack > 0) enemy.CurrentAttack -= 1;
+        }
+        registered = false;
+        followingObject = null;
+        if (destinationSetter != null) destinationSetter.enabled = false;
+    }
+
+    private void FaceTowards(Vector3 worldPos)
+    {
+        if (spriteTransform == null) return;
+        float dx = worldPos.x - transform.position.x;
+        if (Mathf.Abs(dx) < flipThreshold) return;
+
+        // 保持与原版一致的映射：目标在右边 → localScale.x = -1
+        float want = dx > 0f ? -1f : 1f;
+        if (Mathf.Approximately(want, facing)) return;
+
+        facing = want;
+        Vector3 s = spriteTransform.localScale;
+        spriteTransform.localScale = new Vector3(want * Mathf.Abs(s.x == 0f ? 1f : s.x), s.y, s.z);
+    }
+
+    /// <summary>按名字播放动画：名字不存在就跳过，绝不抛异常；同一个动画不重复设置</summary>
+    private void PlayAnim(string animName, bool loop)
+    {
+        if (animations == null || string.IsNullOrEmpty(animName)) return;
+        if (currentAnim == animName) return;
+        try
+        {
+            if (animations.Skeleton != null && animations.Skeleton.Data != null &&
+                animations.Skeleton.Data.FindAnimation(animName) == null) return;
+            animations.AnimationState.SetAnimation(0, animName, loop);
+            currentAnim = animName;
+            // attack_melee_1_4 / attack_melee_2_3_5_6 是同一套攻击动作按皮肤分段，
+            // 记一下"现在在攻击"，免得待机兜底把攻击姿势抢掉。
+            inAttackAnim = animName.Contains("attack");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"[近战] {name} 播放动画 {animName} 失败：{e.Message}");
+        }
+    }
+
+    private void PlayIdle()
+    {
+        PlayAnim("idle", true);
     }
 
     private void OnDestroy()
     {
-        if (followingObject != null && followingObject.GetComponent<Enemy>() != null && followingObject.GetComponent<Enemy>().CurrentAttack > 0)
+        if (registered && followingObject != null && followingObject.GetComponent<Enemy>() != null && followingObject.GetComponent<Enemy>().CurrentAttack > 0)
         {
             followingObject.GetComponent<Enemy>().CurrentAttack -= 1;
         }
@@ -150,12 +235,13 @@ public class MeeleActor : MonoBehaviour
     {
         if (collision.CompareTag("Enermy"))
         {
-            GetComponent<AudioSource>().Play();
+            AudioSource audio = GetComponent<AudioSource>();
+            if (audio != null) audio.Play();
             if (itsAttack)
             {
                 hittingObject = collision.gameObject;
-                StartCoroutine(HittingObjects(hittingObject));
-                animations.AnimationState.SetAnimation(0, "attack_melee_1_4", true);
+                StartHit(hittingObject);
+                PlayAnim("attack_melee_1_4", true);
                 itsRun = true;
                 itsIdle = true;
                 itsAttack = false;
@@ -168,28 +254,59 @@ public class MeeleActor : MonoBehaviour
         if (collision.CompareTag("Enermy"))
         {
             itsAttack = true;
-            GetComponent<AudioSource>().Play();
-            StopCoroutine(HittingObjects(hittingObject));
-            if (itsAttack)
-            {
-                animations.AnimationState.SetAnimation(0, "attack_melee_2_3_5_6", true);
-                itsRun = true;
-                itsIdle = true;
-                itsAttack = false;
-            }
+            AudioSource audio = GetComponent<AudioSource>();
+            if (audio != null) audio.Play();
+            StopHit();
+
+            // 原来这里放的是 attack_melee_2_3_5_6 —— 那只是同一套攻击动作的另一个皮肤段，
+            // 于是敌人走了之后单位会一直保持着"挥刀"的姿势站在原地。改成回到待机，
+            // 下一帧如果还有目标，Update 会自己切回 run。
+            inAttackAnim = false;
+            PlayIdle();
+            itsRun = true;
+            itsIdle = true;
+            itsAttack = false;
         }
     }
 
+    private Coroutine hitRoutine;
+
+    private void StartHit(GameObject obj)
+    {
+        StopHit();
+        hitRoutine = StartCoroutine(HittingObjects(obj));
+    }
+
+    private void StopHit()
+    {
+        if (hitRoutine != null)
+        {
+            StopCoroutine(hitRoutine);
+            hitRoutine = null;
+        }
+    }
+
+    /// <summary>
+    /// 每 0.5~1 秒打一次贴身的敌人。
+    /// 原版在结尾又 StartCoroutine(HittingObjects(...)) 递归调用自己，
+    /// 而 OnTriggerExit 里的 StopCoroutine(HittingObjects(...)) 传的是一个新建的枚举器，
+    /// 根本停不掉已经在跑的那条 —— 结果一旦碰过一次敌人，这个协程就会无限自我复制下去，
+    /// 敌人走了还在打空，合成拆掉单位时更是留一堆野协程。改成单条循环 + 句柄停止。
+    /// </summary>
     IEnumerator HittingObjects(GameObject obj)
     {
-        yield return new WaitForSeconds(Random.Range(0.5f, 1));
-        if (obj != null && obj.GetComponent<Enemy>() != null)
+        while (obj != null)
         {
+            yield return new WaitForSeconds(Random.Range(0.5f, 1));
+            if (obj == null) break;
+            Enemy enemy = obj.GetComponent<Enemy>();
+            if (enemy == null) break;
+
             // 合成守卫：伤害随等级成长
             MergeUnit merge = GetComponent<MergeUnit>();
             float mul = merge != null ? merge.DamageMul : 1f;
-            obj.GetComponent<Enemy>().HealthValue -= 25f * mul;
+            enemy.HealthValue -= 25f * mul;
         }
-        StartCoroutine(HittingObjects(hittingObject));
+        hitRoutine = null;
     }
 }

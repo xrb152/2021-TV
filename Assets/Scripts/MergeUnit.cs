@@ -97,11 +97,18 @@ public class MergeUnit : MonoBehaviour
     /// </summary>
     public void ApplyToSelf()
     {
-        HealthObject ho = GetComponent<HealthObject>();
-        if (ho != null) ho.HealthCurrentObject = 100f * HealthMul;
+        float hp = 100f * HealthMul;
+
+        // 远程 prefab 根节点上挂着两个 HealthObject（历史遗留），
+        // 只改第一个的话另一个还是 100，敌人一碰就没了，等于白升级。
+        HealthObject[] hos = GetComponents<HealthObject>();
+        for (int i = 0; i < hos.Length; i++)
+        {
+            if (hos[i] != null) hos[i].HealthCurrentObject = hp;
+        }
 
         RangeActor ra = GetComponent<RangeActor>();
-        if (ra != null) ra.CurrentHealth = 100f * HealthMul;
+        if (ra != null) ra.CurrentHealth = hp;
     }
 
     /// <summary>
