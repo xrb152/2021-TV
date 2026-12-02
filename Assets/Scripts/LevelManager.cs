@@ -55,13 +55,23 @@ public class LevelManager : MonoBehaviour
     internal string SpawnLocation = "";
 
     [Header("合成守卫")]
-    [Tooltip("落点多大范围内算同一格，范围内有同类单位就升级它")]
+    [Tooltip("按下的位置离单位多近才算按在它身上")]
     public float MergeRadius = 0.55f;
+    [Tooltip("按住多久才触发升级。设 0 就是点一下立刻升级")]
+    public float MergeHoldTime = 0.5f;
     [Tooltip("当前选中的单位类型：0=路障 1=近战 2=远程，由 UIManager 按钮设置")]
     internal int CurrentKind = 0;
-    [Tooltip("本次按下的起点，用于区分「点单位合成」与「拖拽铺一排」")]
+
+    /// <summary>本次按下的起点，用于区分「按在单位上」和「拖拽铺一排」</summary>
     private Vector2 PressPos;
     private bool HasPressPos = false;
+    private float PressDownTime;
+    /// <summary>按下瞬间落在哪个同类单位上；null 表示这次按压不是合成按压</summary>
+    private MergeUnit PressTarget;
+    /// <summary>本次按压是"按在单位上"，期间不做放置，避免在单位头上叠一个</summary>
+    private bool MergePress = false;
+    /// <summary>本次按压已经合成过，继续按住也不会再升</summary>
+    private bool MergeDone = false;
 
     [Header("Internal UI")]
     internal Image UIActivation;
@@ -90,13 +100,23 @@ public class LevelManager : MonoBehaviour
             AutorizatedSpawn = true;
             SpawnAuto = false;
             HasPressPos = false;
+            PressTarget = null;
+            MergePress = false;
+            MergeDone = false;
             Whoosh.Stop();
         }
         if (Input.GetMouseButtonDown(0) && mainCamera != null)
         {
-            // 记录按下的起点：只有「按在单位上」才算合成，拖拽铺一排不会误合
+            // 记下按下的起点和时刻：只有"按在同单位上 + 按住满 MergeHoldTime"才升级，
+            // 快速点一下不会误升；拖拽铺一排也不算。
             PressPos = mainCamera.ScreenToWorldPoint(Input.mousePosition);
             HasPressPos = true;
+            PressDownTime = Time.time;
+            MergeDone = false;
+            PressTarget = SelectedMode
+                ? MergeUnit.FindMergeTarget(PressPos, MergeRadius, CurrentKind, 0)
+                : null;
+            MergePress = PressTarget != null;
         }
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
         // 设置面板打开时不响应操作；按住 Dron（看广告回能量）时不响应，避免顺带丢出一颗子弹
@@ -111,6 +131,7 @@ public class LevelManager : MonoBehaviour
                 {
                     if (TotalMover >= CurrentFactor && CurrentFactor > 0)
                     {
+                        UpdateMergePress(mousePosition);
                         if (StartPooling && TotalRound >= 1) { StartPoolingObjects(); }
                         if (TotalRound < 0) { TotalRound = 0; }
                     }
@@ -256,11 +277,11 @@ public class LevelManager : MonoBehaviour
     }
     void StartPoolingObjects()
     {
-        Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+        // 这次按压是"按在同类单位上"的合成按压：期间不做放置，
+        // 否则 0.5 秒等待期内可能被 Physics2D.OverlapPoint 抓到地面，在单位头上又叠一个。
+        if (MergePress) return;
 
-        // 合成守卫：落点附近已有同类单位时，优先升级它而不是新放一个。
-        // 玩家把同类单位拖到同一格即可"喂"上去，等级 +1。
-        if (AutorizatedSpawn && TryMerge(mousePosition)) { return; }
+        Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
 
         Collider2D colliderHit = Physics2D.OverlapPoint(mousePosition);
         if (colliderHit != null)
@@ -344,7 +365,7 @@ public class LevelManager : MonoBehaviour
         if (UILevel == null) yield break;
         string origin = UILevel.text;
         yield return new WaitForSeconds(2f);
-        UILevel.text = "点同类单位可升级";
+        UILevel.text = "长按同类单位升级";
         yield return new WaitForSeconds(4f);
         UILevel.text = origin;
     }
@@ -363,27 +384,39 @@ public class LevelManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 尝试把当前放置"喂"到落点附近的同类单位上。
-    /// 成功返回 true（已升级并扣能量），调用方应直接 return，不再新放单位。
-    ///
-    /// 判定用「本次按下的起点」而不是当前指针位置：
-    ///   - 点一下已有单位   → 该单位升 1 级（花掉 1 点能量）
-    ///   - 按住拖出一排新单位 → 路过已有单位也不会误升级
+    /// 长按判定：按住"按下瞬间落在的那个同类单位"满 MergeHoldTime 才升级一次。
+    ///   - 快速点一下  → 什么都不发生（避免误触）
+    ///   - 一直按住    → 只升 1 级，不会连续升级
+    ///   - 按住后滑开  → 作废，交回放置逻辑，当作拖拽铺路
     /// </summary>
-    private bool TryMerge(Vector2 pos)
+    private void UpdateMergePress(Vector2 mousePos)
     {
-        // 没有按下起点（例如鼠标从屏幕外移入）时不做合成，交给正常放置逻辑
-        if (!HasPressPos) return false;
+        if (!HasPressPos || PressTarget == null || MergeDone) return;
+
+        if (Vector2.Distance(PressPos, mousePos) > MergeRadius * 2f)
+        {
+            PressTarget = null;
+            MergePress = false;
+            return;
+        }
+
+        if (Time.time - PressDownTime < MergeHoldTime) return;
+
+        MergeDone = true;
+        if (!AutorizatedSpawn || TotalRound < 1) return;
+        TryMergeTarget(PressTarget);
+    }
+
+    /// <summary>
+    /// 把当前选中的放置"喂"到指定的同类单位上：等级 +1、换成下一套外观。
+    /// 成功返回 true（已升级并扣能量）。
+    /// </summary>
+    private bool TryMergeTarget(MergeUnit target)
+    {
+        if (target == null) return false;
 
         GameObject[] arr = CurrentKindArray();
         if (arr == null || arr.Length == 0) return false;
-
-        // 落点附近的同类单位（不限等级，等级低的喂给等级高的）
-        MergeUnit target = MergeUnit.FindMergeTarget(PressPos, MergeRadius, CurrentKind, 0);
-        if (target == null) return false;
-
-        // 手指 / 鼠标在按下后明显移动过（拖拽铺路），不当作点击升级
-        if (Vector2.Distance(PressPos, pos) > MergeRadius) return false;
 
         int curIndex = target.Index;
 
