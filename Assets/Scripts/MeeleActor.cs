@@ -11,7 +11,11 @@ using Spine;
 public class MeeleActor : MonoBehaviour
 {
     [SerializeField] private Transform spriteTransform; // Reference to the object's sprite transform
-    [SerializeField] private float flipThreshold = 0.05f;
+    [Tooltip("转向死区：目标横向偏差小于这个值时保持当前朝向，避免沿竖直路线走时来回抖")]
+    [SerializeField] private float flipThreshold = 0.15f;
+    [Tooltip("美术默认朝向：勾上 = 贴图本身朝右（武器在身体右侧，按钮图标就是这个朝向）。" +
+             "如果发现单位总是背对目标，把这个勾反选一次即可。")]
+    [SerializeField] private bool artFacesRight = true;
 
     [Header("Controller Manager")]
     private AIDestinationSetter destinationSetter;
@@ -193,8 +197,14 @@ public class MeeleActor : MonoBehaviour
         float dx = worldPos.x - transform.position.x;
         if (Mathf.Abs(dx) < flipThreshold) return;
 
-        // 保持与原版一致的映射：目标在右边 → localScale.x = -1
-        float want = dx > 0f ? -1f : 1f;
+        // 贴图本身是「朝右」的：底部单位按钮图标里，这把枪就握在身体右侧。
+        // 所以目标在右边 → 保持原样；目标在左边 → 才水平镜像。
+        // （原版代码是反的：direction.x > 0 就镜像，等于朝左走时反而面向右，
+        //   只是以前单位基本沿竖直路走、横向几乎不动，而且 LeftChecker/RightChecker
+        //   各只能翻一次，所以这个反向一直没暴露出来。）
+        float want = artFacesRight
+            ? (dx > 0f ? 1f : -1f)
+            : (dx > 0f ? -1f : 1f);
 
         // 判断"要不要翻"要看当前实际的缩放符号，不能只看缓存的 facing。
         // 合成升级时 LevelManager 会把旧单位的 localScale.x 符号继承给新生成的单位，

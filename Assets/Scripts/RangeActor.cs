@@ -33,6 +33,9 @@ public class RangeActor : MonoBehaviour
 
     /// <summary>当前朝向：1 = 原始方向，-1 = 水平镜像</summary>
     private float facing = 1f;
+    [Tooltip("美术默认朝向：勾上 = 贴图本身朝右（武器在身体右侧）。" +
+             "如果发现单位总是背对目标，把这个勾反选一次即可。")]
+    [SerializeField] private bool artFacesRight = true;
 
     private void Awake()
     {
@@ -169,7 +172,11 @@ public class RangeActor : MonoBehaviour
         float dx = worldPos.x - transform.position.x;
         if (Mathf.Abs(dx) < 0.05f) return;
 
-        float want = dx > 0f ? -1f : 1f;
+        // 贴图和近战同一套美术，默认朝右（武器在身体右侧）：
+        // 目标在右边保持原样，目标在左边才镜像。
+        float want = artFacesRight
+            ? (dx > 0f ? 1f : -1f)
+            : (dx > 0f ? -1f : 1f);
 
         // 和近战一样，用「当前真实缩放符号」判定，而不是只信缓存的 facing ——
         // 合成出来的单位身上可能带着上一套外观留下的镜像状态。
