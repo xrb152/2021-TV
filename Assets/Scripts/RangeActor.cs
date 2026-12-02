@@ -170,11 +170,15 @@ public class RangeActor : MonoBehaviour
         if (Mathf.Abs(dx) < 0.05f) return;
 
         float want = dx > 0f ? -1f : 1f;
-        if (Mathf.Approximately(want, facing)) return;
 
-        facing = want;
+        // 和近战一样，用「当前真实缩放符号」判定，而不是只信缓存的 facing ——
+        // 合成出来的单位身上可能带着上一套外观留下的镜像状态。
         Transform visual = animationController.transform;
         Vector3 s = visual.localScale;
+        float cur = Mathf.Sign(s.x == 0f ? 1f : s.x);
+        facing = want;
+        if (Mathf.Approximately(want, cur)) return;
+
         visual.localScale = new Vector3(want * Mathf.Abs(s.x == 0f ? 1f : s.x), s.y, s.z);
     }
 

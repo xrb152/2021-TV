@@ -137,6 +137,11 @@ public class MeeleActor : MonoBehaviour
                 }
             }
 
+            // 朝向：跑、打、等都要对着目标。贴脸打的时候以身边的敌人为准，
+            // 否则会一边挥刀一边朝着远处的目标转身。
+            GameObject faceTarget = hittingObject != null ? hittingObject : followingObject;
+            if (faceTarget != null) FaceTowards(faceTarget.transform.position);
+
             // 有敌人但一个都追不了（配额满了 / 目标刚死）时，至少播 idle，
             // 不要停在上一次的攻击姿势上，看起来就像单位卡死了。
             if (!inAttackAnim && !Chasing()) PlayIdle();
@@ -190,10 +195,17 @@ public class MeeleActor : MonoBehaviour
 
         // 保持与原版一致的映射：目标在右边 → localScale.x = -1
         float want = dx > 0f ? -1f : 1f;
-        if (Mathf.Approximately(want, facing)) return;
 
-        facing = want;
+        // 判断"要不要翻"要看当前实际的缩放符号，不能只看缓存的 facing。
+        // 合成升级时 LevelManager 会把旧单位的 localScale.x 符号继承给新生成的单位，
+        // 而新挂上的 MeeleActor 里 facing 初值是 +1 —— 一旦继承来的是 -1，
+        // 缓存值和真实朝向就错开了，之后只在"反过来"的时候才翻，
+        // 表现就是这只兵一直背对目标跑。
         Vector3 s = spriteTransform.localScale;
+        float cur = Mathf.Sign(s.x == 0f ? 1f : s.x);
+        facing = want;
+        if (Mathf.Approximately(want, cur)) return;
+
         spriteTransform.localScale = new Vector3(want * Mathf.Abs(s.x == 0f ? 1f : s.x), s.y, s.z);
     }
 
@@ -240,6 +252,8 @@ public class MeeleActor : MonoBehaviour
             if (itsAttack)
             {
                 hittingObject = collision.gameObject;
+                // 贴上来就打的话，立刻转身对着它，别挥刀挥到反方向
+                FaceTowards(collision.transform.position);
                 StartHit(hittingObject);
                 PlayAnim("attack_melee_1_4", true);
                 itsRun = true;
@@ -263,6 +277,7 @@ public class MeeleActor : MonoBehaviour
             // 下一帧如果还有目标，Update 会自己切回 run。
             inAttackAnim = false;
             PlayIdle();
+            hittingObject = null;
             itsRun = true;
             itsIdle = true;
             itsAttack = false;
