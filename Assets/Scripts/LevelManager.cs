@@ -55,23 +55,21 @@ public class LevelManager : MonoBehaviour
     internal string SpawnLocation = "";
 
     [Header("合成守卫")]
-    [Tooltip("按下的位置离单位多近才算按在它身上")]
+    [Tooltip("指针离单位多近才算按在它身上")]
     public float MergeRadius = 0.55f;
     [Tooltip("按住多久才触发升级。设 0 就是点一下立刻升级")]
     public float MergeHoldTime = 0.5f;
     [Tooltip("当前选中的单位类型：0=路障 1=近战 2=远程，由 UIManager 按钮设置")]
     internal int CurrentKind = 0;
 
-    /// <summary>本次按下的起点，用于区分「按在单位上」和「拖拽铺一排」</summary>
-    private Vector2 PressPos;
-    private bool HasPressPos = false;
-    private float PressDownTime;
-    /// <summary>按下瞬间落在哪个同类单位上；null 表示这次按压不是合成按压</summary>
-    private MergeUnit PressTarget;
-    /// <summary>本次按压是"按在单位上"，期间不做放置，避免在单位头上叠一个</summary>
-    private bool MergePress = false;
-    /// <summary>本次按压已经合成过，继续按住也不会再升</summary>
-    private bool MergeDone = false;
+    /// <summary>当前正按着的同类单位，每帧重新认定；滑开就变 null</summary>
+    private MergeUnit HoldTarget;
+    /// <summary>开始按住 HoldTarget 的时刻，换目标会重新计时</summary>
+    private float HoldStart;
+    /// <summary>本次按压已经升过级，按住不放也不会再升</summary>
+    private bool MergeDone;
+    /// <summary>上一次按下的目标，仅用于打印换目标的日志</summary>
+    private bool HoldLogged;
 
     [Header("Internal UI")]
     internal Image UIActivation;
@@ -99,24 +97,18 @@ public class LevelManager : MonoBehaviour
             StartPooling = false;
             AutorizatedSpawn = true;
             SpawnAuto = false;
-            HasPressPos = false;
-            PressTarget = null;
-            MergePress = false;
+            HoldTarget = null;
             MergeDone = false;
+            HoldLogged = false;
             Whoosh.Stop();
         }
-        if (Input.GetMouseButtonDown(0) && mainCamera != null)
+        if (Input.GetMouseButtonDown(0))
         {
-            // 记下按下的起点和时刻：只有"按在同单位上 + 按住满 MergeHoldTime"才升级，
-            // 快速点一下不会误升；拖拽铺一排也不算。
-            PressPos = mainCamera.ScreenToWorldPoint(Input.mousePosition);
-            HasPressPos = true;
-            PressDownTime = Time.time;
+            // 新的一次按压：清掉上一个目标，重新计时
+            HoldTarget = null;
+            HoldStart = Time.time;
             MergeDone = false;
-            PressTarget = SelectedMode
-                ? MergeUnit.FindMergeTarget(PressPos, MergeRadius, CurrentKind, 0)
-                : null;
-            MergePress = PressTarget != null;
+            HoldLogged = false;
         }
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
         // 设置面板打开时不响应操作；按住 Dron（看广告回能量）时不响应，避免顺带丢出一颗子弹
@@ -129,9 +121,11 @@ public class LevelManager : MonoBehaviour
                 ManagerMouseClickable(); ManagerUI();
                 if (PooledObjects != null)
                 {
+                    // 长按判定放在档位判断之外：这样"档位用完了"也能给出明确提示，
+                    // 而不是按住半天毫无反应。
+                    UpdateMergePress(mousePosition);
                     if (TotalMover >= CurrentFactor && CurrentFactor > 0)
                     {
-                        UpdateMergePress(mousePosition);
                         if (StartPooling && TotalRound >= 1) { StartPoolingObjects(); }
                         if (TotalRound < 0) { TotalRound = 0; }
                     }
@@ -277,9 +271,9 @@ public class LevelManager : MonoBehaviour
     }
     void StartPoolingObjects()
     {
-        // 这次按压是"按在同类单位上"的合成按压：期间不做放置，
+        // 指针正压在同类型单位上：这一下是要"长按升级"，不要放置。
         // 否则 0.5 秒等待期内可能被 Physics2D.OverlapPoint 抓到地面，在单位头上又叠一个。
-        if (MergePress) return;
+        if (HoldTarget != null) return;
 
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
 
@@ -370,6 +364,32 @@ public class LevelManager : MonoBehaviour
         UILevel.text = origin;
     }
 
+    /// <summary>
+    /// 找出指针下可以升级的同类单位。
+    /// 先用物理碰撞体命中最稳（不受 pivot 偏移、缩放影响），
+    /// 再退回按半径找最近的同类单位。
+    /// </summary>
+    private MergeUnit FindUnitAt(Vector2 pos)
+    {
+        Collider2D[] hits = Physics2D.OverlapPointAll(pos);
+        MergeUnit best = null;
+        float bestD = float.MaxValue;
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider2D c = hits[i];
+            if (c == null) continue;
+            MergeUnit u = c.GetComponentInParent<MergeUnit>();
+            if (u == null) continue;
+            if (u.Kind != CurrentKind) continue;
+            if (u.Level >= MergeUnit.MaxLevel) continue;
+            float d = ((Vector2)u.transform.position - pos).sqrMagnitude;
+            if (d < bestD) { bestD = d; best = u; }
+        }
+        if (best != null) return best;
+
+        return MergeUnit.FindMergeTarget(pos, MergeRadius, CurrentKind, 0);
+    }
+
     /// <summary>当前选中类型对应的单位 prefab 数组</summary>
     private GameObject[] CurrentKindArray()
     {
@@ -384,27 +404,72 @@ public class LevelManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 长按判定：按住"按下瞬间落在的那个同类单位"满 MergeHoldTime 才升级一次。
-    ///   - 快速点一下  → 什么都不发生（避免误触）
-    ///   - 一直按住    → 只升 1 级，不会连续升级
-    ///   - 按住后滑开  → 作废，交回放置逻辑，当作拖拽铺路
+    /// 长按判定：每帧看指针压在哪个同类单位上，同一目标连续压满 MergeHoldTime 才升 1 级。
+    ///   - 点一下就松手  → 什么都不发生（避免误触）
+    ///   - 按住不放      → 只升 1 级；换目标会重新计时
+    ///   - 中途滑开      → HoldTarget 变 null，计时作废
+    /// 之所以每帧重新认定而不是在按下那一帧记快照：按下帧的状态很容易被
+    /// 输入顺序、UI 点击、协程穿插搞乱，导致"按了没反应"。
     /// </summary>
     private void UpdateMergePress(Vector2 mousePos)
     {
-        if (!HasPressPos || PressTarget == null || MergeDone) return;
-
-        if (Vector2.Distance(PressPos, mousePos) > MergeRadius * 2f)
+        if (!Input.GetMouseButton(0))
         {
-            PressTarget = null;
-            MergePress = false;
+            HoldTarget = null;
             return;
         }
 
-        if (Time.time - PressDownTime < MergeHoldTime) return;
+        MergeUnit hover = FindUnitAt(mousePos);
+        if (hover == null)
+        {
+            HoldTarget = null;
+            if (!HoldLogged)
+            {
+                HoldLogged = true;
+                Debug.Log($"[合成] 按住中，但半径 {MergeRadius:F2} 内没有 Kind={CurrentKind} 的单位" +
+                          $"（场上同类单位 {MergeUnit.CountOf(CurrentKind)} 个）");
+            }
+            return;
+        }
+
+        if (hover != HoldTarget)
+        {
+            // 换了一个目标：重新计时
+            HoldTarget = hover;
+            HoldStart = Time.time;
+            if (!HoldLogged)
+            {
+                HoldLogged = true;
+                Debug.Log($"[合成] 已按住 {hover.name}（Lv{hover.Level}），保持 {MergeHoldTime:F2}s 后升级");
+            }
+            return;
+        }
+
+        if (MergeDone) return;
+        if (Time.time - HoldStart < MergeHoldTime) return;
 
         MergeDone = true;
-        if (!AutorizatedSpawn || TotalRound < 1) return;
-        TryMergeTarget(PressTarget);
+
+        if (TotalMover < CurrentFactor || CurrentFactor <= 0)
+        {
+            Debug.LogWarning("[合成] 长按到位，但当前单位档位已经用完，需要再点一下单位按钮");
+            return;
+        }
+        if (!AutorizatedSpawn)
+        {
+            Debug.LogWarning("[合成] 长按到位但这次按压已经放置过单位，松手再按一次");
+            return;
+        }
+        if (TotalRound < 1)
+        {
+            Debug.LogWarning("[合成] 长按到位但能量不足");
+            return;
+        }
+
+        if (!TryMergeTarget(hover))
+        {
+            Debug.LogWarning($"[合成] 升级失败：{hover.name} Lv{hover.Level} → 下一套外观不可用");
+        }
     }
 
     /// <summary>

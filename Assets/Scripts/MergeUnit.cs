@@ -79,6 +79,17 @@ public class MergeUnit : MonoBehaviour
         return best;
     }
 
+    /// <summary>场上某类型的单位数量（排查用）</summary>
+    public static int CountOf(int kind)
+    {
+        int n = 0;
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (All[i] != null && All[i].Kind == kind) n++;
+        }
+        return n;
+    }
+
     /// <summary>
     /// 把当前等级的伤害/血量倍率写到自己身上的实际组件里。
     /// 路障与远程靠 HealthObject / RangeActor 承载血量，近战/远程伤害在攻击脚本里读取本组件。
