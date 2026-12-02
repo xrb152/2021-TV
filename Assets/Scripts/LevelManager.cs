@@ -397,10 +397,14 @@ public class LevelManager : MonoBehaviour
 
         Vector3 at = target.transform.position;
         Transform parent = target.transform.parent;
+        // 用旧单位的朝向，而不是 prefab 资源自带的朝向：
+        // UIManager 选中单位时会把 prefab 的 rotation 改成 (-90,0,0)，
+        // 若照 prefab 的朝向生成，升上来的新外观会跟原来的摆向不一致。
+        Quaternion rot = target.transform.rotation;
 
         // 用下一个外观替换旧单位
         Destroy(target.gameObject);
-        GameObject upgraded = Instantiate(nextPrefab, at, nextPrefab.transform.rotation);
+        GameObject upgraded = Instantiate(nextPrefab, at, rot);
         if (parent != null) upgraded.transform.SetParent(parent);
 
         MergeUnit unit = upgraded.GetComponent<MergeUnit>();
