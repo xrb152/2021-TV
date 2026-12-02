@@ -87,6 +87,12 @@ public class RangeActor : MonoBehaviour
             // Instantiate a bullet at the fire point position with the calculated rotation
             GameObject bullet = Instantiate(bulletPrefab, firePoint.position, Quaternion.AngleAxis(angle, Vector3.forward));
             bullet.transform.SetParent(FindAnyObjectByType<PoolBullet>().transform);
+            // 合成守卫：子弹带上本单位的实际伤害，供 Enemy 命中时读取
+            MergeUnit merge = GetComponent<MergeUnit>();
+            float mul = merge != null ? merge.DamageMul : 1f;
+            BulletDamage bd = bullet.GetComponent<BulletDamage>();
+            if (bd == null) bd = bullet.AddComponent<BulletDamage>();
+            bd.Damage = 5f * mul;
             // Set the bullet's velocity to move in the calculated direction
             Rigidbody2D bulletRigidbody = bullet.GetComponent<Rigidbody2D>();
             bulletRigidbody.velocity = direction * bulletSpeed;

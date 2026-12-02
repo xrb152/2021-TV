@@ -69,6 +69,7 @@ public class UIManager : MonoBehaviour
             ManagerController.UIInactive = UIInactive;
             ManagerController.CurrentFactor = 6;
             ManagerController.TotalMover = 6;
+            ManagerController.CurrentKind = 0;   // 路障
             ManagerController.SelectedMode = true;
             ManagerController.AutorizatedSpawn = true;
 
@@ -97,6 +98,7 @@ public class UIManager : MonoBehaviour
             ManagerController.UIInactive = UIInactive;
             ManagerController.CurrentFactor = 13;
             ManagerController.TotalMover = 13;
+            ManagerController.CurrentKind = 1;   // 近战
             ManagerController.SelectedMode = true;
             ManagerController.AutorizatedSpawn = true;
 
@@ -125,6 +127,7 @@ public class UIManager : MonoBehaviour
             ManagerController.UIInactive = UIInactive;
             ManagerController.CurrentFactor = 30;
             ManagerController.TotalMover = 30;
+            ManagerController.CurrentKind = 2;   // 远程
             ManagerController.SelectedMode = true;
             ManagerController.AutorizatedSpawn = true;
 

@@ -156,7 +156,9 @@ public class Enemy : MonoBehaviour
         if (collision.CompareTag("Bullet"))
         {
             GetComponent<AudioSource>().Play();
-            HealthValue -= 5f;
+            // 合成守卫：读取子弹携带的伤害（远程单位等级越高越疼）
+            BulletDamage bd = collision.GetComponent<BulletDamage>();
+            HealthValue -= bd != null ? bd.Damage : 5f;
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
             if(Manager.TotalRound < 130)
             {

@@ -54,6 +54,15 @@ public class LevelManager : MonoBehaviour
     internal string CurrentMode = "";
     internal string SpawnLocation = "";
 
+    [Header("合成守卫")]
+    [Tooltip("落点多大范围内算同一格，范围内有同类单位就升级它")]
+    public float MergeRadius = 0.55f;
+    [Tooltip("当前选中的单位类型：0=路障 1=近战 2=远程，由 UIManager 按钮设置")]
+    internal int CurrentKind = 0;
+    [Tooltip("本次按下的起点，用于区分「点单位合成」与「拖拽铺一排」")]
+    private Vector2 PressPos;
+    private bool HasPressPos = false;
+
     [Header("Internal UI")]
     internal Image UIActivation;
 
@@ -67,6 +76,7 @@ public class LevelManager : MonoBehaviour
         StartMoving = TotalRound;
         CloudUI.gameObject.SetActive(true);StartCoroutine(LoadingInactive());
         UILevel.text = "等级 " + (PlayerPrefs.GetInt("Level") + 1);
+        StartCoroutine(MergeHint());
         FinderManager.scanOnStartup = true;
         FinderManager.Scan();
         mainCamera = Camera.main;
@@ -79,7 +89,14 @@ public class LevelManager : MonoBehaviour
             StartPooling = false;
             AutorizatedSpawn = true;
             SpawnAuto = false;
+            HasPressPos = false;
             Whoosh.Stop();
+        }
+        if (Input.GetMouseButtonDown(0) && mainCamera != null)
+        {
+            // 记录按下的起点：只有「按在单位上」才算合成，拖拽铺一排不会误合
+            PressPos = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+            HasPressPos = true;
         }
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
         // 设置面板打开时不响应操作；按住 Dron（看广告回能量）时不响应，避免顺带丢出一颗子弹
@@ -240,6 +257,11 @@ public class LevelManager : MonoBehaviour
     void StartPoolingObjects()
     {
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+
+        // 合成守卫：落点附近已有同类单位时，优先升级它而不是新放一个。
+        // 玩家把同类单位拖到同一格即可"喂"上去，等级 +1。
+        if (AutorizatedSpawn && TryMerge(mousePosition)) { return; }
+
         Collider2D colliderHit = Physics2D.OverlapPoint(mousePosition);
         if (colliderHit != null)
         {
@@ -252,6 +274,7 @@ public class LevelManager : MonoBehaviour
                     {
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
+                        RegisterPlaced(newSprite);
                         OldObject = newSprite.transform;
                         TotalRound -= 1 * CurrentFactor;
                         CurrentFactor -= 1;
@@ -261,6 +284,7 @@ public class LevelManager : MonoBehaviour
                     {
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
+                        RegisterPlaced(newSprite);
                         OldObject = newSprite.transform;
                         TotalRound -= 1 * CurrentFactor;
                         CurrentFactor -= 1;
@@ -278,6 +302,7 @@ public class LevelManager : MonoBehaviour
                     {
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
+                        RegisterPlaced(newSprite);
                         OldObject = newSprite.transform;
                         TotalRound -= 1 * CurrentFactor;
                         CurrentFactor -= 1;
@@ -287,6 +312,7 @@ public class LevelManager : MonoBehaviour
                     {
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
+                        RegisterPlaced(newSprite);
                         OldObject = newSprite.transform;
                         TotalRound -= 1 * CurrentFactor;
                         CurrentFactor -= 1;
@@ -305,6 +331,113 @@ public class LevelManager : MonoBehaviour
     {
         yield return new WaitForSeconds(0.4f);
         CloudUI.SetActive(false);
+    }
+
+    // ---------------- 合成守卫 ----------------
+
+    /// <summary>
+    /// 开局用顶部那行关卡等级文字闪一下合成规则，几秒后恢复成"等级 N"。
+    /// 不新建 UI 元素，避免动到现有布局。
+    /// </summary>
+    IEnumerator MergeHint()
+    {
+        if (UILevel == null) yield break;
+        string origin = UILevel.text;
+        yield return new WaitForSeconds(2f);
+        UILevel.text = "点同类单位可升级";
+        yield return new WaitForSeconds(4f);
+        UILevel.text = origin;
+    }
+
+    /// <summary>当前选中类型对应的单位 prefab 数组</summary>
+    private GameObject[] CurrentKindArray()
+    {
+        if (AllyManager == null) return null;
+        switch (CurrentKind)
+        {
+            case 0: return AllyManager.ListBarrel;
+            case 1: return AllyManager.ListAllyMelee;
+            case 2: return AllyManager.ListAllyRange;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 尝试把当前放置"喂"到落点附近的同类单位上。
+    /// 成功返回 true（已升级并扣能量），调用方应直接 return，不再新放单位。
+    ///
+    /// 判定用「本次按下的起点」而不是当前指针位置：
+    ///   - 点一下已有单位   → 该单位升 1 级（花掉 1 点能量）
+    ///   - 按住拖出一排新单位 → 路过已有单位也不会误升级
+    /// </summary>
+    private bool TryMerge(Vector2 pos)
+    {
+        // 没有按下起点（例如鼠标从屏幕外移入）时不做合成，交给正常放置逻辑
+        if (!HasPressPos) return false;
+
+        GameObject[] arr = CurrentKindArray();
+        if (arr == null || arr.Length == 0) return false;
+
+        // 落点附近的同类单位（不限等级，等级低的喂给等级高的）
+        MergeUnit target = MergeUnit.FindMergeTarget(PressPos, MergeRadius, CurrentKind, 0);
+        if (target == null) return false;
+
+        // 手指 / 鼠标在按下后明显移动过（拖拽铺路），不当作点击升级
+        if (Vector2.Distance(PressPos, pos) > MergeRadius) return false;
+
+        int curIndex = target.Index;
+
+        // 外观沿数组往后走一格，走到底就停在最后一个（数值仍继续成长）
+        int nextIndex = Mathf.Min(curIndex + 1, arr.Length - 1);
+        GameObject nextPrefab = arr[nextIndex];
+        if (nextPrefab == null) return false;
+
+        int newLevel = target.Level + 1;
+        if (newLevel > MergeUnit.MaxLevel) return false;
+
+        Vector3 at = target.transform.position;
+        Transform parent = target.transform.parent;
+
+        // 用下一个外观替换旧单位
+        Destroy(target.gameObject);
+        GameObject upgraded = Instantiate(nextPrefab, at, nextPrefab.transform.rotation);
+        if (parent != null) upgraded.transform.SetParent(parent);
+
+        MergeUnit unit = upgraded.GetComponent<MergeUnit>();
+        if (unit == null) unit = upgraded.AddComponent<MergeUnit>();
+        unit.Kind = CurrentKind;
+        unit.Index = nextIndex;
+        unit.Level = newLevel;
+        unit.DamageMul = MergeUnit.DamageFor(newLevel);
+        unit.HealthMul = MergeUnit.HealthFor(newLevel);
+        unit.ApplyToSelf();
+        unit.PlayPop();
+
+        // 与"新放一个单位"同价：升级一次扣当前这一档的能量
+        Whoosh.Play();
+        TotalRound -= 1 * CurrentFactor;
+        CurrentFactor -= 1;
+        AutorizatedSpawn = false;
+        OldObject = upgraded.transform;
+
+        Debug.Log($"[合成] {target.Kind} 升到 Lv{newLevel}，伤害×{unit.DamageMul:F2}");
+        return true;
+    }
+
+    /// <summary>给新放置的单位挂上合成组件（等级 1）</summary>
+    internal void RegisterPlaced(GameObject go)
+    {
+        if (go == null) return;
+        MergeUnit unit = go.GetComponent<MergeUnit>();
+        if (unit == null) unit = go.AddComponent<MergeUnit>();
+        // 索引取自"当前选中的 prefab"在数组里的位置（PooledObjects 就是数组元素）
+        GameObject[] arr = CurrentKindArray();
+        int idx = arr != null ? System.Array.IndexOf(arr, PooledObjects) : -1;
+        unit.Kind = CurrentKind;
+        unit.Index = idx < 0 ? 0 : idx;
+        unit.Level = 1;
+        unit.DamageMul = 1f;
+        unit.HealthMul = 1f;
     }
 
     [Header("Objects Pooling")]

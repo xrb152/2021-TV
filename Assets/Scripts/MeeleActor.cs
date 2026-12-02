@@ -185,7 +185,10 @@ public class MeeleActor : MonoBehaviour
         yield return new WaitForSeconds(Random.Range(0.5f, 1));
         if (obj != null && obj.GetComponent<Enemy>() != null)
         {
-            obj.GetComponent<Enemy>().HealthValue -= 25f;
+            // 合成守卫：伤害随等级成长
+            MergeUnit merge = GetComponent<MergeUnit>();
+            float mul = merge != null ? merge.DamageMul : 1f;
+            obj.GetComponent<Enemy>().HealthValue -= 25f * mul;
         }
         StartCoroutine(HittingObjects(hittingObject));
     }
