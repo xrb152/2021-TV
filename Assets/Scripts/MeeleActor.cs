@@ -186,7 +186,7 @@ public class MeeleActor : MonoBehaviour
         yield return new WaitForSeconds(Random.Range(0.5f, 1));
         if (obj != null && obj.GetComponent<Enemy>() != null)
         {
-            // 七色轮转：按单位自身颜色结算（放置时定格），没挂 UnitColor 才退回全局当前色
+            // 四色轮转：按单位自身颜色结算（放置时定格），没挂 UnitColor 才退回全局当前色
             if (unitColor == null) unitColor = GetComponentInParent<UnitColor>();
             int meleeColor = unitColor != null
                 ? unitColor.ColorIndex

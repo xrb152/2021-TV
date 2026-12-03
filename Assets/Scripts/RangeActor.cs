@@ -69,7 +69,7 @@ public class RangeActor : MonoBehaviour
             Vector2 enemyPosition = enemy.transform.position;
             float distance = Vector2.Distance(characterPosition, enemyPosition);
 
-            // 七色轮转：同色目标优先锁定，其余敌人按距离作为兜底
+            // 四色轮转：同色目标优先锁定，其余敌人按距离作为兜底
             Enemy enemyComponent = enemy.GetComponent<Enemy>();
             bool sameColor = enemyComponent != null && enemyComponent.ColorIndex == activeColor;
             float score = sameColor ? distance : distance + 1000f;
@@ -103,7 +103,7 @@ public class RangeActor : MonoBehaviour
             GameObject bullet = Instantiate(bulletPrefab, firePoint.position, Quaternion.AngleAxis(angle, Vector3.forward));
             bullet.transform.SetParent(FindAnyObjectByType<PoolBullet>().transform);
 
-            // 七色轮转：子弹带当前色，同色高伤、异色低伤
+            // 四色轮转：子弹带当前色，同色高伤、异色低伤
             int shotColor = GetUnitColorIndex();
             RainbowBullet rainbowBullet = bullet.AddComponent<RainbowBullet>();
             rainbowBullet.ColorIndex = shotColor;

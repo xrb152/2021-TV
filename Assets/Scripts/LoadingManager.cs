@@ -79,18 +79,20 @@ public class LoadingManager : MonoBehaviour
         barRect.offsetMin = new Vector2(0f, -18f);
         barRect.offsetMax = new Vector2(0f, 0f);
 
-        for (int i = 0; i < RainbowGame.Palette.Length; i++)
+        // 加载页继续用七彩条（纯装饰），玩法已收成 4 色，装饰色和玩法色互不影响
+        Color[] spectrum = RainbowGame.Spectrum;
+        for (int i = 0; i < spectrum.Length; i++)
         {
             GameObject segment = new GameObject("RainbowSegment_" + i,
                 typeof(RectTransform), typeof(Image));
             segment.transform.SetParent(barRect, false);
             RectTransform segmentRect = segment.GetComponent<RectTransform>();
-            segmentRect.anchorMin = new Vector2(i / 7f, 0f);
-            segmentRect.anchorMax = new Vector2((i + 1) / 7f, 1f);
+            segmentRect.anchorMin = new Vector2(i / (float)spectrum.Length, 0f);
+            segmentRect.anchorMax = new Vector2((i + 1) / (float)spectrum.Length, 1f);
             segmentRect.offsetMin = Vector2.zero;
             segmentRect.offsetMax = Vector2.zero;
             Image segmentImage = segment.GetComponent<Image>();
-            segmentImage.color = RainbowGame.Palette[i];
+            segmentImage.color = spectrum[i];
             segmentImage.raycastTarget = false;
         }
 
@@ -102,7 +104,7 @@ public class LoadingManager : MonoBehaviour
         }
 
         CreateLoadingText(canvas, font, "彩虹小径闯关", 0.76f, 66f, Color.white);
-        CreateLoadingText(canvas, font, "七色轮转 · 闯关出发", 0.69f, 34f,
+        CreateLoadingText(canvas, font, "四色轮转 · 闯关出发", 0.69f, 34f,
             new Color(1f, 1f, 1f, 0.88f));
     }
 

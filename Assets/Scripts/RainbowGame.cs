@@ -5,20 +5,41 @@ using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// 彩虹小径闯关的核心玩法控制器：七色轮转。
+/// 彩虹小径闯关的核心玩法控制器：四色轮转。
 ///
 /// 与原版「无尽防守 / 拖放堆塔」的区别：
-/// - 敌人分七色，头顶有色珠；
-/// - 玩家实时切换当前色，只有同色火力才能高效击杀；
+/// - 敌人分四色，头顶有同色血条；
+/// - 玩家切换当前色，同色火力高伤、异色仍能打（0.85 倍）；
 /// - 连续同色击杀攒连击，满 5 连触发全屏彩虹波（全场伤害 + 回能）。
 ///
-/// 全部 UI 运行时生成，不依赖场景里手工摆对象，换皮分支可直接挂用。
+/// 颜色从 7 色收到 4 色：7 色时红橙黄在 100px 色块上分不清，
+/// 且一屏能同时出现五种颜色，玩家被迫同时喂多个方向，玩起来很累。
+/// 现在是色相均匀分布的四色（红 355° / 黄 45° / 绿 145° / 蓝 212°），拇指也不用横扫。
+/// 七彩仍用于加载页等纯装饰场景（见 Spectrum）。
 /// </summary>
 public class RainbowGame : MonoBehaviour
 {
     public static RainbowGame Instance { get; private set; }
 
+    /// <summary>玩法用色数上限。轮盘、敌人配色、单位定格色都只在这个范围内。</summary>
+    public const int MaxColors = 4;
+
+    /// <summary>玩法四色，色相均匀分布，任意两色都不会在小色块上糊在一起。</summary>
     public static readonly Color[] Palette = new Color[]
+    {
+        new Color(1.00f, 0.29f, 0.32f), // 红
+        new Color(1.00f, 0.80f, 0.22f), // 黄
+        new Color(0.25f, 0.85f, 0.48f), // 绿
+        new Color(0.27f, 0.55f, 1.00f)  // 蓝
+    };
+
+    public static readonly string[] PaletteNames = new string[]
+    {
+        "红", "黄", "绿", "蓝"
+    };
+
+    /// <summary>七色彩虹，只给加载页、闪光等纯视觉场合用，不参与颜色匹配。</summary>
+    public static readonly Color[] Spectrum = new Color[]
     {
         new Color(1.00f, 0.30f, 0.30f), // 红
         new Color(1.00f, 0.60f, 0.18f), // 橙
@@ -29,13 +50,8 @@ public class RainbowGame : MonoBehaviour
         new Color(0.94f, 0.42f, 0.86f)  // 紫
     };
 
-    public static readonly string[] PaletteNames = new string[]
-    {
-        "红", "橙", "黄", "绿", "蓝", "靛", "紫"
-    };
-
     internal int CurrentColorIndex = 0;
-    internal int PaletteSize = 7;
+    internal int PaletteSize = MaxColors;
     internal int Chain = 0;
     internal int BestChain = 0;
 
@@ -56,7 +72,7 @@ public class RainbowGame : MonoBehaviour
     private float statusOverrideUntil = 0f;
     private static Sprite dotSprite;
 
-    /// <summary>本关可使用的颜色数：随关卡从 2 色解锁到 7 色。</summary>
+    /// <summary>取当前实例；关卡里没有就现建一个（场景加载顺序不保证，这里兜底）。</summary>
     public static RainbowGame Ensure()
     {
         if (Instance != null) return Instance;
@@ -121,7 +137,9 @@ public class RainbowGame : MonoBehaviour
         Instance = this;
 
         int level = PlayerPrefs.GetInt("Level", 0);
-        PaletteSize = Mathf.Clamp(2 + level, 2, 7);
+        // 每两关多一种颜色：0~1 关 2 色，2~3 关 3 色，4 关以后 4 色。
+        // 比原来「每关加一色、两关到 4 色」节奏更缓，玩家有时间把一种颜色用熟。
+        PaletteSize = Mathf.Clamp(2 + level / 2, 2, MaxColors);
         CurrentColorIndex = 0;
         Chain = 0;
         BestChain = 0;
@@ -132,8 +150,8 @@ public class RainbowGame : MonoBehaviour
 
     private void Update()
     {
-        // 键盘 1~7 也能切色，方便编辑器里调试
-        for (int i = 0; i < 7; i++)
+        // 键盘 1~4 也能切色，方便编辑器里调试
+        for (int i = 0; i < MaxColors; i++)
         {
             KeyCode key = (KeyCode)((int)KeyCode.Alpha1 + i);
             if (Input.GetKeyDown(key)) SelectColor(i);
@@ -349,7 +367,8 @@ public class RainbowGame : MonoBehaviour
         flashImage.color = new Color(1f, 1f, 1f, 0f);
         flashImage.raycastTarget = false;
 
-        // 底部轮盘：7 个色块，横排
+        // 底部轮盘：4 个色块横排，整体收窄到 536px。
+        // 原来 7 个铺了 900px，拇指要横跨整屏才能点到最边上的颜色。
         GameObject bar = new GameObject("ColorWheel", typeof(RectTransform));
         bar.transform.SetParent(canvasGo.transform, false);
         RectTransform barRect = bar.GetComponent<RectTransform>();
@@ -357,12 +376,12 @@ public class RainbowGame : MonoBehaviour
         barRect.anchorMax = new Vector2(0.5f, 0f);
         barRect.pivot = new Vector2(0.5f, 0f);
         barRect.anchoredPosition = new Vector2(0f, 36f);
-        barRect.sizeDelta = new Vector2(900f, 128f);
+        barRect.sizeDelta = new Vector2(MaxColors * 124f + 40f, 128f);
 
-        colorButtons = new Image[Palette.Length];
-        colorOutlines = new Outline[Palette.Length];
+        colorButtons = new Image[MaxColors];
+        colorOutlines = new Outline[MaxColors];
 
-        for (int i = 0; i < Palette.Length; i++)
+        for (int i = 0; i < MaxColors; i++)
         {
             int idx = i;
             GameObject buttonGo = new GameObject("Color_" + idx,
@@ -371,8 +390,9 @@ public class RainbowGame : MonoBehaviour
             RectTransform rect = buttonGo.GetComponent<RectTransform>();
             rect.anchorMin = new Vector2(0.5f, 0.5f);
             rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.sizeDelta = new Vector2(104f, 104f);
-            rect.anchoredPosition = new Vector2((idx - 3) * 124f, 0f);
+            rect.sizeDelta = new Vector2(112f, 112f);
+            // 4 个色块按 124 间距排，整体居中
+            rect.anchoredPosition = new Vector2((idx - (MaxColors - 1) * 0.5f) * 124f, 0f);
 
             Image image = buttonGo.GetComponent<Image>();
             image.color = Palette[idx];

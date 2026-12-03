@@ -17,6 +17,8 @@ public class UnitColor : MonoBehaviour
     private Renderer sourceRenderer;   // 骨骼渲染器，用来量尺寸和取排序层
     private float ringPhase;
     private bool ringSized;            // 是否已经用真实包围盒校准过一次
+    private Vector3 ringBaseScale = Vector3.one;
+    private float paintPulse;          // 刷色瞬间的放大脉冲，0 = 静止
 
     /// <summary>放置时调用：继承当前色并挂上脚下色环。</summary>
     public static UnitColor AttachTo(GameObject unit)
@@ -43,6 +45,9 @@ public class UnitColor : MonoBehaviour
 
         Color color = RainbowGame.Palette[index];
         ring.color = new Color(color.r, color.g, color.b, RingAlpha);
+
+        // 刷色/放置时弹一下，拖动划过一整排能连着听到看到「啵啵啵」
+        paintPulse = 1f;
     }
 
     /// <summary>重涂成玩家当前选中的颜色；颜色没变返回 false。</summary>
@@ -54,6 +59,12 @@ public class UnitColor : MonoBehaviour
 
         Paint(rainbow.CurrentColorIndex);
         return true;
+    }
+
+    /// <summary>刷子划过时的脉冲：颜色没变也弹一下，让玩家知道刷到了这一只。</summary>
+    public void Pulse()
+    {
+        paintPulse = 1f;
     }
 
     private void EnsureRing()
@@ -114,7 +125,8 @@ public class UnitColor : MonoBehaviour
         float scaleY = Mathf.Abs(lossy.y) > 0.0001f ? Mathf.Abs(lossy.y) : 1f;
 
         ring.transform.localPosition = new Vector3(0f, footOffset / scaleY + 0.02f, -0.05f);
-        ring.transform.localScale = new Vector3(width / scaleX, width * 0.34f / scaleY, 1f);
+        ringBaseScale = new Vector3(width / scaleX, width * 0.34f / scaleY, 1f);
+        ring.transform.localScale = ringBaseScale;
     }
 
     private void Update()
@@ -126,6 +138,13 @@ public class UnitColor : MonoBehaviour
         {
             ringSized = true;
             ApplyRingSize();
+        }
+
+        if (paintPulse > 0f)
+        {
+            paintPulse = Mathf.Max(0f, paintPulse - Time.deltaTime * 5f);
+            float pop = 1f + paintPulse * 0.4f;
+            ring.transform.localScale = new Vector3(ringBaseScale.x * pop, ringBaseScale.y * pop, 1f);
         }
 
         float wave = Mathf.Sin(Time.time * 2.2f + ringPhase);

@@ -24,7 +24,7 @@ public class Enemy : MonoBehaviour
     internal bool foundClosestObject = false; // Add a flag to track if the closest object is found
     private bool defeated = false;  // 彩虹闯关：死亡结算只做一次
 
-    // 七色轮转：颜色用「脚下光环 + 头顶彩色血条」双重表达，远看近看都分得清
+    // 四色轮转：颜色用「脚下光环 + 头顶彩色血条」双重表达，远看近看都分得清
     internal int ColorIndex = -1;
     private Transform visualAnchor;        // 世界朝向的容器，抵消预制体根节点的 -90°X
     private SpriteRenderer colorRing;      // 脚下光环
@@ -380,7 +380,7 @@ public class Enemy : MonoBehaviour
         {
             GetComponent<AudioSource>().Play();
 
-            // 七色轮转：子弹颜色决定伤害倍率，只有同色命中才回能
+            // 四色轮转：子弹颜色决定伤害倍率，只有同色命中才回能
             RainbowBullet rainbowBullet = collision.GetComponent<RainbowBullet>();
             int bulletColor = rainbowBullet != null ? rainbowBullet.ColorIndex : -1;
             float bulletDamage = rainbowBullet != null ? rainbowBullet.Damage : 5f;

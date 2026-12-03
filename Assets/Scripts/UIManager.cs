@@ -25,7 +25,7 @@ public class UIManager : MonoBehaviour
     public Image IconRight;
     public Image IconCenter;
 
-    // 选中态描边跟随七色轮盘的当前色，让 UI 与新玩法联动
+    // 选中态描边跟随四色轮盘的当前色，让 UI 与新玩法联动
     private Image[] selectionFrames;
     private Outline[] selectionOutlines;
 

@@ -38,7 +38,7 @@ public class LevelManager : MonoBehaviour
     internal int TotalMover = 0;
     internal int StartMoving = 0;
 
-    // 七色轮转：连击、切色与彩虹波统一由 RainbowGame 结算，
+    // 四色轮转：连击、切色与彩虹波统一由 RainbowGame 结算，
     // 本类只保留本关能量与关卡推进，避免两套机制叠加。
     [Header("彩虹闯关")]
     internal int EnergyCap = 130;
@@ -59,6 +59,9 @@ public class LevelManager : MonoBehaviour
     internal bool EnemyItsIN = false;
     internal bool EnemyEnterd = false;
     internal bool FinishGame = true;
+    // 本次按下从已放置单位上起手 → 整段拖动都当刷子用，不落子
+    private bool paintingStroke = false;
+    private UnitColor paintLastUnit;   // 上一次刷到的单位，用来判断「划进新的一只」
 
     [Header("Strings Controller")]
     internal string CurrentMode = "";
@@ -74,7 +77,7 @@ public class LevelManager : MonoBehaviour
     public GameObject UIShowing;
     private void Start()
     {
-        // 七色轮转：先建轮盘，后续敌人生成时才能读到本关已解锁的颜色数
+        // 四色轮转：先建轮盘，后续敌人生成时才能读到本关已解锁的颜色数
         RainbowGame.Ensure();
 
         // 彩虹闯关：每关能量上限随关卡小幅增长（110 → 130），
@@ -97,6 +100,8 @@ public class LevelManager : MonoBehaviour
             StartPooling = false;
             AutorizatedSpawn = true;
             SpawnAuto = false;
+            // 抬手时无条件收笔：即使手指停在底部 UI 禁区里也要能结束刷色
+            paintingStroke = false;
             Whoosh.Stop();
         }
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
@@ -106,6 +111,10 @@ public class LevelManager : MonoBehaviour
             && EnergyManager.IsPointerOverEnergy == false
             && (RainbowGame.Instance == null || !RainbowGame.Instance.PointerOnWheel))
         {
+            // 刷色不依赖「已选中塔型」，放在 SelectedMode 门控外面，
+            // 玩家不用先点一个塔才能改色。
+            if (AccebeltityToTouch) HandlePaintStroke();
+
             if (AccebeltityToTouch && SelectedMode)
             {
                 ManagerMouseClickable(); ManagerUI();
@@ -245,30 +254,83 @@ public class LevelManager : MonoBehaviour
         // 连击与当前色由 RainbowStatus 单独显示，能量条只负责数值
         ValueActive.text = TotalRound + "/" + StartMoving;
     }
-    void ManagerMouseClickable()
+    /// <summary>
+    /// 拖拽刷色：从已放置单位上按下后，整段拖动都把划过的单位改成当前色。
+    ///
+    /// 为什么这么改：颜色定格在单位上之后，「想让一片单位换色」原本要点 N 次，
+    /// 塔一多就是上百次点击。改成按住划过去，一次拖动解决一片。
+    /// 两套操作靠落点区分 —— 落在单位上是刷子，落在空地/地面是放塔 —— 玩家不用记按键。
+    /// </summary>
+    private void HandlePaintStroke()
     {
+        Vector2 pointer = mainCamera.ScreenToWorldPoint(Input.mousePosition);
+
         if (Input.GetMouseButtonDown(0))
         {
-            // 点已放置的单位 = 重涂成当前选中的颜色：不耗能量、也不落子。
-            // 放在最前面判断，因为重涂和「选中单位后落子」用的是同一个按键。
-            UnitColor pressedUnit = FindUnitAt(mainCamera.ScreenToWorldPoint(Input.mousePosition));
-            if (pressedUnit != null)
+            UnitColor pressed = FindUnitAt(pointer);
+
+            // 落在单位上 = 刷子，不管它当前是什么颜色。
+            // 规则要简单到不用记：单位上是刷，空地/地面是放塔。
+            // 若只在「颜色不同」时才进刷色，玩家会遇到「有时能刷有时变成放塔」的迷惑。
+            if (pressed != null)
             {
-                if (pressedUnit.PaintCurrent())
+                paintingStroke = true;
+                paintLastUnit = null;
+
+                if (pressed.PaintCurrent())
                 {
                     if (Whoosh != null) Whoosh.Play();
+
                     RainbowGame rainbow = RainbowGame.Instance;
                     if (rainbow != null)
                     {
-                        rainbow.ShowHint("已改为 " + RainbowGame.PaletteNames[rainbow.CurrentColorIndex]
+                        rainbow.ShowHint("刷色：" + RainbowGame.PaletteNames[rainbow.CurrentColorIndex]
                             + " · 同色伤害 ×" + Enemy.SameColorMultiplier.ToString("0.0"));
                     }
                 }
+
                 CheckClicked = false;
                 StartPooling = false;
-                return;
             }
+            return;
+        }
 
+        if (!Input.GetMouseButton(0))
+        {
+            paintingStroke = false;
+            paintLastUnit = null;
+            return;
+        }
+
+        if (!paintingStroke) return;
+
+        // 划过哪刷到哪
+        UnitColor dragging = FindUnitAt(pointer);
+        if (dragging != null)
+        {
+            dragging.PaintCurrent();
+            // 只在划到「新的一只」时弹脉冲，停在同一只上不会一直放大
+            if (dragging != paintLastUnit) dragging.Pulse();
+        }
+        paintLastUnit = dragging;
+
+        // 刷色这一段不落子、不播放置音效（起手时播过一次就够了）
+        CheckClicked = false;
+        StartPooling = false;
+    }
+
+    void ManagerMouseClickable()
+    {
+        // 刷色期间锁死放置，避免手指划过空地时顺带丢出单位
+        if (paintingStroke)
+        {
+            CheckClicked = false;
+            StartPooling = false;
+            return;
+        }
+
+        if (Input.GetMouseButtonDown(0))
+        {
             if (CurrentFactor > 0 && TotalRound >= CurrentFactor)
             {
                 CheckClicked = true;
@@ -372,7 +434,7 @@ public class LevelManager : MonoBehaviour
 
     /// <summary>
     /// 统一放置入口：实例化后立刻把当前选中的颜色定格到单位上。
-    /// 之后玩家再切色，这只单位不会跟着变，想改只能点它重涂。
+    /// 之后玩家再切色，这只单位不会跟着变；想改可以点它，或按住从它上面划过批量刷。
     /// </summary>
     private GameObject SpawnUnit(Vector2 position)
     {
@@ -385,7 +447,7 @@ public class LevelManager : MonoBehaviour
         {
             PlayerPrefs.SetInt("UnitColorHint", 1);
             RainbowGame rainbow = RainbowGame.Instance;
-            if (rainbow != null) rainbow.ShowHint("单位颜色 = 放置时选中的色，点单位可改色");
+            if (rainbow != null) rainbow.ShowHint("单位颜色 = 放置时选中的色，按住划过可批量改色");
         }
 
         return unit;
