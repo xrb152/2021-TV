@@ -247,10 +247,33 @@ public class LevelManager : MonoBehaviour
     }
     void ManagerMouseClickable()
     {
-        if (Input.GetMouseButtonDown(0) && CurrentFactor > 0 && TotalRound >= CurrentFactor)
+        if (Input.GetMouseButtonDown(0))
         {
-            CheckClicked = true;
-            StartPooling = true;
+            // 点已放置的单位 = 重涂成当前选中的颜色：不耗能量、也不落子。
+            // 放在最前面判断，因为重涂和「选中单位后落子」用的是同一个按键。
+            UnitColor pressedUnit = FindUnitAt(mainCamera.ScreenToWorldPoint(Input.mousePosition));
+            if (pressedUnit != null)
+            {
+                if (pressedUnit.PaintCurrent())
+                {
+                    if (Whoosh != null) Whoosh.Play();
+                    RainbowGame rainbow = RainbowGame.Instance;
+                    if (rainbow != null)
+                    {
+                        rainbow.ShowHint("已改为 " + RainbowGame.PaletteNames[rainbow.CurrentColorIndex]
+                            + " · 同色伤害 ×" + Enemy.SameColorMultiplier.ToString("0.0"));
+                    }
+                }
+                CheckClicked = false;
+                StartPooling = false;
+                return;
+            }
+
+            if (CurrentFactor > 0 && TotalRound >= CurrentFactor)
+            {
+                CheckClicked = true;
+                StartPooling = true;
+            }
         }
         else if(TotalRound <= 0) { CheckClicked = false; }
         if(Input.GetMouseButtonUp(0))
@@ -292,18 +315,14 @@ public class LevelManager : MonoBehaviour
                     Whoosh.Play();
                     if (OldObject != null && Vector2.Distance(OldObject.position, mousePosition) > DistanceBtw)
                     {
-                        GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
-                        newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
-                        OldObject = newSprite.transform;
+                        OldObject = SpawnUnit(mousePosition).transform;
                         TotalRound -= CurrentFactor;
                         CurrentFactor -= 1;
                         AutorizatedSpawn = false;
                     }
                     if (OldObject == null && SpawnAuto == false)
                     {
-                        GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
-                        newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
-                        OldObject = newSprite.transform;
+                        OldObject = SpawnUnit(mousePosition).transform;
                         TotalRound -= CurrentFactor;
                         CurrentFactor -= 1;
                         AutorizatedSpawn = false;
@@ -318,18 +337,14 @@ public class LevelManager : MonoBehaviour
                     Whoosh.Play();
                     if (OldObject != null && Vector2.Distance(OldObject.position, mousePosition) > DistanceBtw)
                     {
-                        GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
-                        newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
-                        OldObject = newSprite.transform;
+                        OldObject = SpawnUnit(mousePosition).transform;
                         TotalRound -= CurrentFactor;
                         CurrentFactor -= 1;
                         AutorizatedSpawn = false;
                     }
                     if (OldObject == null && SpawnAuto == false)
                     {
-                        GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
-                        newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
-                        OldObject = newSprite.transform;
+                        OldObject = SpawnUnit(mousePosition).transform;
                         TotalRound -= CurrentFactor;
                         CurrentFactor -= 1;
                         AutorizatedSpawn = false;
@@ -343,6 +358,39 @@ public class LevelManager : MonoBehaviour
             }
         }
     }
+    /// <summary>找指针下的已放置单位。地面碰撞体和单位是重叠的，所以取全部再筛。</summary>
+    private UnitColor FindUnitAt(Vector2 position)
+    {
+        Collider2D[] hits = Physics2D.OverlapPointAll(position);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            UnitColor unit = hits[i].GetComponentInParent<UnitColor>();
+            if (unit != null) return unit;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 统一放置入口：实例化后立刻把当前选中的颜色定格到单位上。
+    /// 之后玩家再切色，这只单位不会跟着变，想改只能点它重涂。
+    /// </summary>
+    private GameObject SpawnUnit(Vector2 position)
+    {
+        GameObject unit = Instantiate(PooledObjects, position, PooledObjects.transform.rotation);
+        unit.transform.SetParent(GameObject.Find(SpawnLocation).transform);
+        UnitColor.AttachTo(unit);
+
+        // 第一次放单位时解释一下「颜色是被定格下来的」，之后不再打扰
+        if (PlayerPrefs.GetInt("UnitColorHint", 0) == 0)
+        {
+            PlayerPrefs.SetInt("UnitColorHint", 1);
+            RainbowGame rainbow = RainbowGame.Instance;
+            if (rainbow != null) rainbow.ShowHint("单位颜色 = 放置时选中的色，点单位可改色");
+        }
+
+        return unit;
+    }
+
     IEnumerator LoadingInactive()
     {
         yield return new WaitForSeconds(0.4f);

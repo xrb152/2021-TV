@@ -167,12 +167,22 @@ public class RainbowGame : MonoBehaviour
             {
                 StartCoroutine(ButtonPulse(colorButtons[idx].transform));
             }
-            RefreshStatus("同色命中！伤害 ×2.2");
+            RefreshStatus(HitSameColorText);
         }
         else
         {
-            RefreshStatus("异色命中 · 伤害降低");
+            RefreshStatus(HitWrongColorText);
         }
+    }
+
+    // 文案跟 Enemy 的倍率常量走，避免改了数值提示对不上
+    private static readonly string HitSameColorText = "同色命中！伤害 ×" + Enemy.SameColorMultiplier.ToString("0.0");
+    private static readonly string HitWrongColorText = "异色命中 · 伤害 ×" + Enemy.WrongColorMultiplier.ToString("0.00");
+
+    /// <summary>供外部（放置单位、重涂）弹一条短提示。</summary>
+    internal void ShowHint(string text)
+    {
+        RefreshStatus(text);
     }
 
     /// <summary>敌人被击败时调用；只有与当前色一致才续连击。</summary>
@@ -289,7 +299,8 @@ public class RainbowGame : MonoBehaviour
     {
         if (statusText == null) return;
 
-        string normal = "当前色：" + PaletteNames[CurrentColorIndex]
+        // 颜色是「放置时定格」的，所以这里写明它只决定新单位，避免玩家以为切了色全场就变
+        string normal = "新单位色：" + PaletteNames[CurrentColorIndex]
             + (Chain > 0 ? "　连击 ×" + Chain : "");
 
         if (string.IsNullOrEmpty(overrideText))

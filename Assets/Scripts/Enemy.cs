@@ -230,12 +230,20 @@ public class Enemy : MonoBehaviour
         }
     }
 
-    /// <summary>按攻击者颜色结算伤害：同色 2.2 倍，异色 0.4 倍。</summary>
+    /// <summary>同色命中倍率。</summary>
+    internal const float SameColorMultiplier = 2.2f;
+    /// <summary>
+    /// 异色倍率。原来是 0.4，等于场上 N 色敌人只有 1/N 打得动，
+    /// 玩家被迫高频切色；提到 0.85 后不切色也能正常输出，切对色是加速而不是生死线。
+    /// </summary>
+    internal const float WrongColorMultiplier = 0.85f;
+
+    /// <summary>按攻击者颜色结算伤害：同色 2.2 倍，异色 0.85 倍。</summary>
     internal void ApplyRainbowDamage(float baseDamage, int attackerColorIndex)
     {
         if (ColorIndex < 0) AssignRainbowColor();
         bool sameColor = attackerColorIndex == ColorIndex;
-        HealthValue -= baseDamage * (sameColor ? 2.2f : 0.4f);
+        HealthValue -= baseDamage * (sameColor ? SameColorMultiplier : WrongColorMultiplier);
 
         RainbowGame rainbow = RainbowGame.Instance;
         if (rainbow != null) rainbow.RegisterHit(sameColor);

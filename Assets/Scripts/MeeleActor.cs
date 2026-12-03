@@ -36,6 +36,7 @@ public class MeeleActor : MonoBehaviour
 
     private GameObject followingObject;
     private GameObject hittingObject;
+    private UnitColor unitColor;   // 放置时定格的自身颜色，攻击按它结算
 
     private void Awake()
     {
@@ -185,8 +186,11 @@ public class MeeleActor : MonoBehaviour
         yield return new WaitForSeconds(Random.Range(0.5f, 1));
         if (obj != null && obj.GetComponent<Enemy>() != null)
         {
-            // 七色轮转：近战也按当前色结算，同色 2.2 倍
-            int meleeColor = RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
+            // 七色轮转：按单位自身颜色结算（放置时定格），没挂 UnitColor 才退回全局当前色
+            if (unitColor == null) unitColor = GetComponentInParent<UnitColor>();
+            int meleeColor = unitColor != null
+                ? unitColor.ColorIndex
+                : (RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1);
             obj.GetComponent<Enemy>().ApplyRainbowDamage(25f, meleeColor);
         }
         StartCoroutine(HittingObjects(hittingObject));

@@ -21,6 +21,15 @@ public class RangeActor : MonoBehaviour
 
     [Header("Boolean Manager")]
     private bool isShooting = false;
+    private UnitColor unitColor;   // 放置时定格的自身颜色，锁定目标与子弹都用它
+
+    /// <summary>单位自身颜色；没挂 UnitColor 的旧单位才退回全局当前色。</summary>
+    private int GetUnitColorIndex()
+    {
+        if (unitColor == null) unitColor = GetComponentInParent<UnitColor>();
+        if (unitColor != null) return unitColor.ColorIndex;
+        return RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
+    }
     private void Awake()
     {
         animationController = GetComponentInChildren<SkeletonAnimation>();
@@ -53,7 +62,7 @@ public class RangeActor : MonoBehaviour
         GameObject closestEnemy = null;
         float closestDistance = Mathf.Infinity;
         Vector2 characterPosition = firePoint.position;
-        int activeColor = RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
+        int activeColor = GetUnitColorIndex();
 
         foreach (GameObject enemy in enemies)
         {
@@ -95,7 +104,7 @@ public class RangeActor : MonoBehaviour
             bullet.transform.SetParent(FindAnyObjectByType<PoolBullet>().transform);
 
             // 七色轮转：子弹带当前色，同色高伤、异色低伤
-            int shotColor = RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
+            int shotColor = GetUnitColorIndex();
             RainbowBullet rainbowBullet = bullet.AddComponent<RainbowBullet>();
             rainbowBullet.ColorIndex = shotColor;
             rainbowBullet.Damage = 5f;
