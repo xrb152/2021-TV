@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: HIGAME
-  productName: 晚风轻拂沙洲
+  productName: "\u665A\u98CE\u8F7B\u62C2\u6C99\u6D32"
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.98039216, g: 0.8392157, b: 0.74509805, a: 1}
@@ -165,8 +165,8 @@ PlayerSettings:
   androidSupportedAspectRatio: 1
   androidMaxAspectRatio: 2.1
   applicationIdentifier:
-    Standalone: com.HIGAME.WanFengQingFuShaZhou
     Android: com.HIGAME.WanFengQingFuShaZhou
+    Standalone: com.HIGAME.WanFengQingFuShaZhou
     iPhone: com.HIGAME.WanFengQingFuShaZhou
   buildNumber:
     Standalone: 0
