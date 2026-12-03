@@ -29,7 +29,9 @@ public class LevelManager : MonoBehaviour
 
     [Header("Integer Controller")]
     internal int TotalRound = 130;
+    /// <summary>本次放置的单价（路障 6 / 近战 13 / 远程 30），由 UIManager 选中单位时写入，放置后不再递减。</summary>
     internal int CurrentFactor = 0;
+    /// <summary>选中单位的原始单价，与 CurrentFactor 同值，保留给外部读取。</summary>
     internal int TotalMover = 0;
     internal int StartMoving = 0;
 
@@ -106,9 +108,11 @@ public class LevelManager : MonoBehaviour
                 ManagerMouseClickable(); ManagerUI();
                 if (PooledObjects != null)
                 {
-                    if (TotalMover >= CurrentFactor && CurrentFactor > 0)
+                    // 能量必须够支付「本次放置单价」才允许落子。
+                    // 原判定是 TotalRound >= 1，导致只剩 1 点能量也能放下 30 点的远程单位。
+                    if (CurrentFactor > 0 && TotalRound >= CurrentFactor)
                     {
-                        if (StartPooling && TotalRound >= 1) { StartPoolingObjects(); }
+                        if (StartPooling) { StartPoolingObjects(); }
                         if (TotalRound < 0) { TotalRound = 0; }
                     }
                     else if (UIActivation != null)
@@ -240,7 +244,7 @@ public class LevelManager : MonoBehaviour
     }
     void ManagerMouseClickable()
     {
-        if (Input.GetMouseButtonDown(0) && TotalRound > 0)  
+        if (Input.GetMouseButtonDown(0) && CurrentFactor > 0 && TotalRound >= CurrentFactor)
         {
             CheckClicked = true;
             StartPooling = true;
@@ -271,6 +275,9 @@ public class LevelManager : MonoBehaviour
     }
     void StartPoolingObjects()
     {
+        // 兜底：单价付不起就直接返回，防止任何路径绕过上面的能量检查
+        if (CurrentFactor <= 0 || TotalRound < CurrentFactor) return;
+
         Vector2 mousePosition = mainCamera.ScreenToWorldPoint(Input.mousePosition);
         Collider2D colliderHit = Physics2D.OverlapPoint(mousePosition);
         if (colliderHit != null)
@@ -285,8 +292,7 @@ public class LevelManager : MonoBehaviour
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
-                        TotalRound -= 1 * CurrentFactor;
-                        CurrentFactor -= 1;
+                        TotalRound -= CurrentFactor;
                         AutorizatedSpawn = false;
                     }
                     if (OldObject == null && SpawnAuto == false)
@@ -294,8 +300,7 @@ public class LevelManager : MonoBehaviour
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
-                        TotalRound -= 1 * CurrentFactor;
-                        CurrentFactor -= 1;
+                        TotalRound -= CurrentFactor;
                         AutorizatedSpawn = false;
                         SpawnAuto = true;
                     }
@@ -311,8 +316,7 @@ public class LevelManager : MonoBehaviour
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
-                        TotalRound -= 1 * CurrentFactor;
-                        CurrentFactor -= 1;
+                        TotalRound -= CurrentFactor;
                         AutorizatedSpawn = false;
                     }
                     if (OldObject == null && SpawnAuto == false)
@@ -320,8 +324,7 @@ public class LevelManager : MonoBehaviour
                         GameObject newSprite = Instantiate(PooledObjects, mousePosition, PooledObjects.transform.rotation);
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
-                        TotalRound -= 1 * CurrentFactor;
-                        CurrentFactor -= 1;
+                        TotalRound -= CurrentFactor;
                         AutorizatedSpawn = false;
                         SpawnAuto = true;
                     }

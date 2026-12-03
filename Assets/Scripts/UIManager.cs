@@ -92,7 +92,7 @@ public class UIManager : MonoBehaviour
     public void ClickLeft()
     {
         ReactiveAll();
-        if (ManagerController.TotalRound > 3)
+        if (CanAfford(6))
         {
             UILeft.transform.localScale = new Vector3(1.1f, 1.1f, 1.1f);
             UILeft.sprite = UIActive;
@@ -120,7 +120,7 @@ public class UIManager : MonoBehaviour
     public void ClickCenter()
     {
         ReactiveAll();
-        if (ManagerController.TotalRound > 3)
+        if (CanAfford(13))
         {
             UICenter.transform.localScale = new Vector3(1.1f, 1.1f, 1.1f);
             UICenter.sprite = UIActive;
@@ -148,7 +148,7 @@ public class UIManager : MonoBehaviour
     public void ClickRight()
     {
         ReactiveAll();
-        if (ManagerController.TotalRound > 3)
+        if (CanAfford(30))
         {
             UIRight.transform.localScale = new Vector3(1.1f, 1.1f, 1.1f);
             UIRight.sprite = UIActive;
@@ -172,5 +172,25 @@ public class UIManager : MonoBehaviour
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 能量是否够支付该单位的放置单价（路障 6 / 近战 13 / 远程 30）。
+    /// 原版三个按钮统一判 TotalRound > 3，所以 4 点能量也能选中 30 点的远程单位。
+    /// 付不起时顺手清掉选中态，避免上一次的选择残留下来还能继续放置。
+    /// </summary>
+    private bool CanAfford(int cost)
+    {
+        if (ManagerController == null) return false;
+
+        if (ManagerController.TotalRound < cost)
+        {
+            ManagerController.SelectedMode = false;
+            ManagerController.CurrentFactor = 0;
+            ManagerController.TotalMover = 0;
+            return false;
+        }
+
+        return true;
     }
 }
