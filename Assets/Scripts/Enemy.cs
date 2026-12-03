@@ -26,6 +26,7 @@ public class Enemy : MonoBehaviour
 
     // 七色轮转：颜色用「脚下光环 + 头顶彩色血条」双重表达，远看近看都分得清
     internal int ColorIndex = -1;
+    private Transform visualAnchor;        // 世界朝向的容器，抵消预制体根节点的 -90°X
     private SpriteRenderer colorRing;      // 脚下光环
     private SpriteRenderer hpBarBg;        // 血条底
     private SpriteRenderer hpBarFill;      // 血条填充，颜色即敌人颜色
@@ -82,10 +83,18 @@ public class Enemy : MonoBehaviour
             baseOrder = skeletonRenderer.sortingOrder;
             layerId = skeletonRenderer.sortingLayerID;
         }
+        // 敌人预制体根节点带 -90°X 旋转（Spine 需要），直接挂 Sprite 会被一起转平：
+        // 从正面相机看只剩一条线（等于隐形），血条的 y 也会被映射到深度方向而跑偏。
+        // 所以先建一个「世界朝向」的容器，视觉件都挂它下面，Sprite 才能正面朝镜头、y 才是真正的向上。
+        GameObject visuals = new GameObject("ColorVisuals");
+        visuals.transform.SetParent(transform, false);
+        visuals.transform.rotation = Quaternion.identity;
+        visuals.transform.localScale = Vector3.one;
+        visualAnchor = visuals.transform;
+
         GameObject ring = new GameObject("ColorRing");
-        ring.transform.SetParent(transform, false);
-        // z 略微拉近镜头：和角色同 sortingOrder 时靠距离决胜负，这样不会被路面盖掉，
-        // 又仍然压在建筑（order 100）之下。
+        ring.transform.SetParent(visualAnchor, false);
+        // 略微拉近镜头，和角色同 sortingOrder 时靠距离赢过路面
         ring.transform.localPosition = new Vector3(0f, 0.03f, -0.05f);
         ring.transform.localScale = new Vector3(0.85f, 0.32f, 1f);
         colorRing = ring.AddComponent<SpriteRenderer>();
@@ -101,7 +110,7 @@ public class Enemy : MonoBehaviour
     private void BuildHealthBar(Color color, int layerId, int order)
     {
         GameObject root = new GameObject("ColorHealthBar");
-        root.transform.SetParent(transform, false);
+        root.transform.SetParent(visualAnchor != null ? visualAnchor : transform, false);
         root.transform.localPosition = new Vector3(0f, 1.16f, 0f);
 
         GameObject bg = new GameObject("BG");
@@ -156,6 +165,12 @@ public class Enemy : MonoBehaviour
     /// <summary>光环呼吸 + 血条自动收起。</summary>
     private void UpdateColorVisuals()
     {
+        // 父节点若被寻路/翻转改动旋转，这里每帧把容器拉回正面，Sprite 不会跟着躺平
+        if (visualAnchor != null && visualAnchor.rotation != Quaternion.identity)
+        {
+            visualAnchor.rotation = Quaternion.identity;
+        }
+
         if (colorRing != null)
         {
             float wave = Mathf.Sin(Time.time * 2.6f + ringPhase);
