@@ -29,7 +29,10 @@ public class LevelManager : MonoBehaviour
 
     [Header("Integer Controller")]
     internal int TotalRound = 130;
-    /// <summary>本次放置的单价（路障 6 / 近战 13 / 远程 30），由 UIManager 选中单位时写入，放置后不再递减。</summary>
+    /// <summary>
+    /// 下一手的放置单价：选中单位时重置为 6 / 13 / 30，
+    /// 同一次选中里每放一个就减 1（滑动连放越放越便宜），最小到 1，不会免费。
+    /// </summary>
     internal int CurrentFactor = 0;
     /// <summary>选中单位的原始单价，与 CurrentFactor 同值，保留给外部读取。</summary>
     internal int TotalMover = 0;
@@ -293,6 +296,7 @@ public class LevelManager : MonoBehaviour
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
                         TotalRound -= CurrentFactor;
+                        CurrentFactor -= 1;
                         AutorizatedSpawn = false;
                     }
                     if (OldObject == null && SpawnAuto == false)
@@ -301,6 +305,7 @@ public class LevelManager : MonoBehaviour
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
                         TotalRound -= CurrentFactor;
+                        CurrentFactor -= 1;
                         AutorizatedSpawn = false;
                         SpawnAuto = true;
                     }
@@ -317,6 +322,7 @@ public class LevelManager : MonoBehaviour
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
                         TotalRound -= CurrentFactor;
+                        CurrentFactor -= 1;
                         AutorizatedSpawn = false;
                     }
                     if (OldObject == null && SpawnAuto == false)
@@ -325,6 +331,7 @@ public class LevelManager : MonoBehaviour
                         newSprite.transform.SetParent(GameObject.Find(SpawnLocation).transform);
                         OldObject = newSprite.transform;
                         TotalRound -= CurrentFactor;
+                        CurrentFactor -= 1;
                         AutorizatedSpawn = false;
                         SpawnAuto = true;
                     }
