@@ -63,6 +63,12 @@ public class LevelManager : MonoBehaviour
     private bool paintingStroke = false;
     private UnitColor paintLastUnit;   // 上一次刷到的单位，用来判断「划进新的一只」
 
+    // 沙丘合成塔：长按同一只「同色同型」单位满 0.5 秒，升 1 级
+    private const float MergeHoldTime = 0.5f;
+    private UnitColor mergeHoldUnit;   // 当前压着的那只（换目标重新计时）
+    private float mergeHoldStart;
+    private bool mergeDone;            // 本次按压已升过级，松手前不重复触发
+
     [Header("Strings Controller")]
     internal string CurrentMode = "";
     internal string SpawnLocation = "";
@@ -274,6 +280,15 @@ public class LevelManager : MonoBehaviour
             // 若只在「颜色不同」时才进刷色，玩家会遇到「有时能刷有时变成放塔」的迷惑。
             if (pressed != null)
             {
+                // 长按合成只认「按下时本来就同色」的单位：
+                // 异色单位这一下只会被刷成当前色，松手再按住才进升级，
+                // 这样「同色才能合成」是真的有代价，不是按一下就自动同色。
+                RainbowGame rainbow = RainbowGame.Instance;
+                bool wasSameColor = rainbow != null && pressed.ColorIndex == rainbow.CurrentColorIndex;
+                mergeHoldUnit = wasSameColor ? pressed : null;
+                mergeHoldStart = Time.time;
+                mergeDone = false;
+
                 paintingStroke = true;
                 paintLastUnit = null;
 
@@ -281,7 +296,6 @@ public class LevelManager : MonoBehaviour
                 {
                     if (Whoosh != null) Whoosh.Play();
 
-                    RainbowGame rainbow = RainbowGame.Instance;
                     if (rainbow != null)
                     {
                         rainbow.ShowHint("刷色：" + RainbowGame.PaletteNames[rainbow.CurrentColorIndex]
@@ -299,6 +313,8 @@ public class LevelManager : MonoBehaviour
         {
             paintingStroke = false;
             paintLastUnit = null;
+            mergeHoldUnit = null;
+            mergeDone = false;
             return;
         }
 
@@ -314,9 +330,141 @@ public class LevelManager : MonoBehaviour
         }
         paintLastUnit = dragging;
 
+        // 长按合成：一直压在同一只同色同型单位上满 0.5 秒 → 升 1 级。
+        // 中途划到别的单位就取消本次长按（换目标要重新计时）。
+        if (!mergeDone && mergeHoldUnit != null)
+        {
+            if (dragging != mergeHoldUnit)
+            {
+                mergeHoldUnit = null;
+            }
+            else if (Time.time - mergeHoldStart >= MergeHoldTime)
+            {
+                mergeDone = true;
+                TryUpgradeUnit(mergeHoldUnit);
+            }
+        }
+
         // 刷色这一段不落子、不播放置音效（起手时播过一次就够了）
         CheckClicked = false;
         StartPooling = false;
+    }
+
+    /// <summary>当前选中的塔型：0 路障 / 1 近战 / 2 远程，没选返回 -1。</summary>
+    private int SelectedKind()
+    {
+        if (AllyManager == null || PooledObjects == null) return -1;
+        if (AllyManager.ListBarrel != null && System.Array.IndexOf(AllyManager.ListBarrel, PooledObjects) >= 0) return 0;
+        if (AllyManager.ListAllyMelee != null && System.Array.IndexOf(AllyManager.ListAllyMelee, PooledObjects) >= 0) return 1;
+        if (AllyManager.ListAllyRange != null && System.Array.IndexOf(AllyManager.ListAllyRange, PooledObjects) >= 0) return 2;
+        return -1;
+    }
+
+    /// <summary>某类单位在 PoolAlly 里的外观数组（下标 = 升级后的外观索引）。</summary>
+    private GameObject[] KindArray(int kind)
+    {
+        if (AllyManager == null) return null;
+        if (kind == 0) return AllyManager.ListBarrel;
+        if (kind == 1) return AllyManager.ListAllyMelee;
+        if (kind == 2) return AllyManager.ListAllyRange;
+        return null;
+    }
+
+    /// <summary>
+    /// 沙丘合成塔：把一只同色同型的已放置单位升 1 级（消耗一次当前档位能量）。
+    /// 升级 = 换成 PoolAlly 里下一套外观 + 等级 +1；四色倍率照常按升级后的颜色结算。
+    /// </summary>
+    private bool TryUpgradeUnit(UnitColor target)
+    {
+        if (target == null) return false;
+
+        RainbowGame rainbow = RainbowGame.Instance;
+        MergeUnit merge = target.GetComponent<MergeUnit>();
+        if (merge == null) return false;
+
+        if (merge.Level >= MergeUnit.MaxLevel)
+        {
+            if (rainbow != null) rainbow.ShowHint("已是最高等级 Lv" + MergeUnit.MaxLevel);
+            return false;
+        }
+
+        // 必须同型：要先选中对应塔型（按钮决定的当前放置单位）
+        if (!SelectedMode)
+        {
+            if (rainbow != null) rainbow.ShowHint("先点选塔型，再长按同色单位合成");
+            return false;
+        }
+
+        int kind = SelectedKind();
+        if (kind < 0 || kind != merge.Kind)
+        {
+            if (rainbow != null) rainbow.ShowHint("先选中同类型塔，再长按合成");
+            return false;
+        }
+
+        if (rainbow != null && target.ColorIndex != rainbow.CurrentColorIndex)
+        {
+            rainbow.ShowHint("只能合成同色单位");
+            return false;
+        }
+
+        if (CurrentFactor <= 0 || TotalRound < CurrentFactor)
+        {
+            if (rainbow != null) rainbow.ShowHint("能量不足，无法合成");
+            return false;
+        }
+
+        GameObject[] arr = KindArray(kind);
+        if (arr == null || arr.Length == 0) return false;
+
+        // 外观沿数组往后走一格，走到底就停在最后一个（数值仍继续成长）
+        int nextIndex = Mathf.Min(merge.Index + 1, arr.Length - 1);
+        GameObject nextPrefab = arr[nextIndex];
+        if (nextPrefab == null) return false;
+
+        int newLevel = merge.Level + 1;
+        int colorIndex = target.ColorIndex;
+        Vector3 at = target.transform.position;
+        Transform parent = target.transform.parent;
+        // 沿用旧单位的朝向/翻面，别照 prefab 资源自带的来
+        Quaternion rot = target.transform.rotation;
+        Vector3 scale = target.transform.localScale;
+
+        Destroy(target.gameObject);
+
+        GameObject upgraded = Instantiate(nextPrefab, at, rot);
+        if (parent != null) upgraded.transform.SetParent(parent);
+        upgraded.transform.localScale = new Vector3(
+            Mathf.Sign(scale.x == 0f ? 1f : scale.x) * Mathf.Abs(nextPrefab.transform.localScale.x),
+            Mathf.Abs(nextPrefab.transform.localScale.y),
+            Mathf.Abs(nextPrefab.transform.localScale.z));
+
+        // 新实例要重新挂颜色与合成数据（两者都是运行时 AddComponent 的，prefab 本身没有）
+        UnitColor.AttachTo(upgraded);
+        UnitColor upgradedColor = upgraded.GetComponent<UnitColor>();
+        if (upgradedColor != null) upgradedColor.Paint(colorIndex);
+
+        MergeUnit unit = upgraded.GetComponent<MergeUnit>();
+        if (unit == null) unit = upgraded.AddComponent<MergeUnit>();
+        unit.Kind = kind;
+        unit.Index = nextIndex;
+        unit.Level = newLevel;
+        unit.ApplyHealth();
+        unit.PlayPop();
+
+        // 与"新放一个单位"同价：升级一次扣当前这一档的能量
+        if (Whoosh != null) Whoosh.Play();
+        TotalRound -= CurrentFactor;
+        CurrentFactor -= 1;
+        AutorizatedSpawn = false;
+        OldObject = upgraded.transform;
+        ManagerUI();
+
+        if (rainbow != null)
+        {
+            rainbow.ShowHint("合成成功 Lv" + newLevel + " · 伤害 ×" + MergeUnit.DamageFor(newLevel).ToString("0.0"));
+        }
+        return true;
     }
 
     void ManagerMouseClickable()
@@ -442,12 +590,20 @@ public class LevelManager : MonoBehaviour
         unit.transform.SetParent(GameObject.Find(SpawnLocation).transform);
         UnitColor.AttachTo(unit);
 
-        // 第一次放单位时解释一下「颜色是被定格下来的」，之后不再打扰
+        // 沙丘合成塔：新单位记下类型与外观索引（等级 1），之后同色同型长按可升 1 级
+        int kind = SelectedKind();
+        MergeUnit merge = unit.AddComponent<MergeUnit>();
+        merge.Kind = kind;
+        merge.Level = 1;
+        GameObject[] kindArr = KindArray(kind);
+        merge.Index = kindArr != null ? Mathf.Max(0, System.Array.IndexOf(kindArr, PooledObjects)) : 0;
+
+        // 第一次放单位时解释一下「颜色定格 + 长按合成」，之后不再打扰
         if (PlayerPrefs.GetInt("UnitColorHint", 0) == 0)
         {
             PlayerPrefs.SetInt("UnitColorHint", 1);
             RainbowGame rainbow = RainbowGame.Instance;
-            if (rainbow != null) rainbow.ShowHint("单位颜色 = 放置时选中的色，按住划过可批量改色");
+            if (rainbow != null) rainbow.ShowHint("按住同色单位 0.5 秒合成升级 · 划过一片可批量改色");
         }
 
         return unit;

@@ -107,7 +107,9 @@ public class RangeActor : MonoBehaviour
             int shotColor = GetUnitColorIndex();
             RainbowBullet rainbowBullet = bullet.AddComponent<RainbowBullet>();
             rainbowBullet.ColorIndex = shotColor;
-            rainbowBullet.Damage = 5f;
+            // 沙丘合成塔：子弹伤害按合成等级放大（Lv1 ×1，每级 ×1.6）
+            MergeUnit merge = GetComponentInParent<MergeUnit>();
+            rainbowBullet.Damage = 5f * (merge != null ? merge.DamageMul : 1f);
             SpriteRenderer bulletSprite = bullet.GetComponent<SpriteRenderer>();
             if (bulletSprite != null && shotColor >= 0)
             {
