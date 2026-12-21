@@ -87,7 +87,7 @@ public class LevelManager : MonoBehaviour
         TotalRound = EnergyCap;
         StartMoving = TotalRound;
         CloudUI.gameObject.SetActive(true);StartCoroutine(LoadingInactive());
-        UILevel.text = "彩虹第 " + level + " 关";
+        UILevel.text = "第 " + level + " 关";
         FinderManager.scanOnStartup = true;
         FinderManager.Scan();
         mainCamera = Camera.main;

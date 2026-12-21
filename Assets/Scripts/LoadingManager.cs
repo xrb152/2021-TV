@@ -40,7 +40,7 @@ public class LoadingManager : MonoBehaviour
         if (SliderBar != null) SliderBar.value = 0f;
     }
     /// <summary>
-    /// 彩虹小径闯关的加载界面主题化。
+    /// 穿越戈壁沙丘的加载界面主题化。
     /// 不新增图片资源：渐变背景运行时生成，替换场景里那批 2000×2000 的大图层；
     /// 再加七色顶栏与标题，和晚风版的沙滩加载页彻底区分开。
     /// </summary>
@@ -103,7 +103,7 @@ public class LoadingManager : MonoBehaviour
             font = existingTexts[0].font;
         }
 
-        CreateLoadingText(canvas, font, "彩虹小径闯关", 0.76f, 66f, Color.white);
+        CreateLoadingText(canvas, font, "穿越戈壁沙丘", 0.76f, 66f, Color.white);
         CreateLoadingText(canvas, font, "四色轮转 · 闯关出发", 0.69f, 34f,
             new Color(1f, 1f, 1f, 0.88f));
     }
