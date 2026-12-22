@@ -22,17 +22,15 @@ public class Enemy : MonoBehaviour
     internal bool dead = true;
     internal bool attack = true;
     internal bool foundClosestObject = false; // Add a flag to track if the closest object is found
-    private bool defeated = false;  // 彩虹闯关：死亡结算只做一次
+    private bool defeated = false;  // 死亡结算只做一次
 
-    // 四色轮转：颜色用「脚下光环 + 头顶彩色血条」双重表达，远看近看都分得清
-    internal int ColorIndex = -1;
+    // 沙暴循环：血条用固定暖红，受击才出现，不再有颜色匹配
     private Transform visualAnchor;        // 世界朝向的容器，抵消预制体根节点的 -90°X
-    private SpriteRenderer colorRing;      // 脚下光环
     private SpriteRenderer hpBarBg;        // 血条底
-    private SpriteRenderer hpBarFill;      // 血条填充，颜色即敌人颜色
+    private SpriteRenderer hpBarFill;      // 血条填充
     private float maxHealth = 70f;
     private float hpBarHideAt;             // 血条自动收起的时间点
-    private float ringPhase;               // 呼吸相位，避免所有敌人整齐脉动
+    private float baseSpeed = 5f;          // AIPath 原始移速，沙暴时按倍率放大
 
     [Header("Strings manager")]
     internal string[] tagsToSearch = {"Barel" ,"Player" };
@@ -50,6 +48,11 @@ public class Enemy : MonoBehaviour
         managerPosition = FindAnyObjectByType<CharManager>();
         animationController = GetComponentInChildren<SkeletonAnimation>();
         pathFinding = GetComponent<AIPath>();
+        if (pathFinding != null)
+        {
+            baseSpeed = pathFinding.maxSpeed;
+            if (baseSpeed <= 0f) baseSpeed = 5f;
+        }
     }
 
     private void Start()
@@ -57,23 +60,17 @@ public class Enemy : MonoBehaviour
         animationController.AnimationState.SetAnimation(0, "walk", true);
         pathFinding.endReachedDistance = managerPosition.StopDistance;
         PositionFollow = managerPosition.ListPosition[Random.Range(0, managerPosition.ListPosition.Length)].gameObject;
-        AssignRainbowColor();
+        EnsureVisuals();
     }
 
-    /// <summary>按本关已解锁的颜色数随机上色，脚下挂颜色光环、头顶挂同色血条。</summary>
-    private void AssignRainbowColor()
+    /// <summary>建好头顶血条（受击时出现）；已经建过就不重复挂。</summary>
+    private void EnsureVisuals()
     {
-        // 已经建过视觉件就不再重复挂（Start 与首次受击都可能触发）
-        if (colorRing != null) return;
+        if (hpBarFill != null) return;
 
-        RainbowGame rainbow = RainbowGame.Instance != null ? RainbowGame.Instance : RainbowGame.Ensure();
-        int paletteSize = rainbow != null ? Mathf.Max(1, rainbow.PaletteSize) : 2;
-        ColorIndex = Random.Range(0, paletteSize);
-        Color color = RainbowGame.Palette[ColorIndex];
         maxHealth = Mathf.Max(1f, HealthValue);
-        ringPhase = Random.Range(0f, Mathf.PI * 2f);
 
-        // 跟骨骼用同一个排序层，光环压一层在脚下、血条抬到头顶
+        // 跟骨骼用同一个排序层，血条抬到头顶
         int baseOrder = 0;
         int layerId = 0;
         // 用 Renderer 而不是 MeshRenderer，Spine 换了渲染方式也能取到
@@ -83,33 +80,23 @@ public class Enemy : MonoBehaviour
             baseOrder = skeletonRenderer.sortingOrder;
             layerId = skeletonRenderer.sortingLayerID;
         }
+
         // 敌人预制体根节点带 -90°X 旋转（Spine 需要），直接挂 Sprite 会被一起转平：
         // 从正面相机看只剩一条线（等于隐形），血条的 y 也会被映射到深度方向而跑偏。
         // 所以先建一个「世界朝向」的容器，视觉件都挂它下面，Sprite 才能正面朝镜头、y 才是真正的向上。
-        GameObject visuals = new GameObject("ColorVisuals");
+        GameObject visuals = new GameObject("EnemyVisuals");
         visuals.transform.SetParent(transform, false);
         visuals.transform.rotation = Quaternion.identity;
         visuals.transform.localScale = Vector3.one;
         visualAnchor = visuals.transform;
 
-        GameObject ring = new GameObject("ColorRing");
-        ring.transform.SetParent(visualAnchor, false);
-        // 略微拉近镜头，和角色同 sortingOrder 时靠距离赢过路面
-        ring.transform.localPosition = new Vector3(0f, 0.03f, -0.05f);
-        ring.transform.localScale = new Vector3(0.85f, 0.32f, 1f);
-        colorRing = ring.AddComponent<SpriteRenderer>();
-        colorRing.sprite = RainbowGame.DotSprite;
-        colorRing.color = new Color(color.r, color.g, color.b, 0.6f);
-        colorRing.sortingLayerID = layerId;
-        colorRing.sortingOrder = baseOrder;
-
-        BuildHealthBar(color, layerId, baseOrder + 20);
+        BuildHealthBar(new Color(0.95f, 0.33f, 0.22f), layerId, baseOrder + 20);
     }
 
-    /// <summary>头顶血条：深色底 + 敌人色填充，受击时短暂出现。</summary>
+    /// <summary>头顶血条：深褐底 + 暖红填充，受击时短暂出现。</summary>
     private void BuildHealthBar(Color color, int layerId, int order)
     {
-        GameObject root = new GameObject("ColorHealthBar");
+        GameObject root = new GameObject("HealthBar");
         root.transform.SetParent(visualAnchor != null ? visualAnchor : transform, false);
         root.transform.localPosition = new Vector3(0f, 1.16f, 0f);
 
@@ -118,7 +105,7 @@ public class Enemy : MonoBehaviour
         bg.transform.localScale = new Vector3(0.82f, 0.12f, 1f);
         hpBarBg = bg.AddComponent<SpriteRenderer>();
         hpBarBg.sprite = BarSprite;
-        hpBarBg.color = new Color(0.12f, 0.10f, 0.16f, 0.55f);
+        hpBarBg.color = new Color(0.14f, 0.09f, 0.07f, 0.6f);
         hpBarBg.sortingLayerID = layerId;
         hpBarBg.sortingOrder = order;
 
@@ -152,9 +139,10 @@ public class Enemy : MonoBehaviour
         if (hpBarFill != null) hpBarFill.enabled = visible;
     }
 
-    /// <summary>受击后亮出血条，两秒没再挨打就收起，免得 13 个敌人头顶全是条。</summary>
+    /// <summary>受击后亮出血条，两秒没再挨打就收起，免得满屏敌人头顶全是条。</summary>
     private void ShowHealthBar()
     {
+        if (hpBarBg == null) EnsureVisuals();
         if (hpBarBg == null) return;
 
         RefreshHealthBar();
@@ -162,24 +150,13 @@ public class Enemy : MonoBehaviour
         hpBarHideAt = Time.time + 2f;
     }
 
-    /// <summary>光环呼吸 + 血条自动收起。</summary>
-    private void UpdateColorVisuals()
+    /// <summary>血条自动收起；容器每帧拉回正面，Sprite 不会跟着躺平。</summary>
+    private void UpdateVisuals()
     {
-        // 父节点若被寻路/翻转改动旋转，这里每帧把容器拉回正面，Sprite 不会跟着躺平
+        // 父节点若被寻路/翻转改动旋转，这里每帧把容器拉回正面
         if (visualAnchor != null && visualAnchor.rotation != Quaternion.identity)
         {
             visualAnchor.rotation = Quaternion.identity;
-        }
-
-        if (colorRing != null)
-        {
-            float wave = Mathf.Sin(Time.time * 2.6f + ringPhase);
-            float scale = 1f + wave * 0.06f;
-            colorRing.transform.localScale = new Vector3(0.85f * scale, 0.32f * scale, 1f);
-
-            Color ringColor = colorRing.color;
-            ringColor.a = 0.45f + wave * 0.12f;
-            colorRing.color = ringColor;
         }
 
         if (hpBarBg != null && hpBarBg.enabled && Time.time > hpBarHideAt)
@@ -188,20 +165,15 @@ public class Enemy : MonoBehaviour
         }
     }
 
-    /// <summary>同色命中时整体闪白一下，现在闪的是光环和血条。</summary>
-    private IEnumerator ColorFlash()
+    /// <summary>受击时填充条闪白一下。</summary>
+    private IEnumerator BarFlash()
     {
-        if (colorRing == null) yield break;
+        if (hpBarFill == null) yield break;
 
-        Color ringOriginal = colorRing.color;
-        Color fillOriginal = hpBarFill != null ? hpBarFill.color : ringOriginal;
-
-        colorRing.color = Color.white;
-        if (hpBarFill != null) hpBarFill.color = Color.white;
-        yield return new WaitForSeconds(0.08f);
-
-        if (colorRing != null) colorRing.color = ringOriginal;
-        if (hpBarFill != null) hpBarFill.color = fillOriginal;
+        Color original = hpBarFill.color;
+        hpBarFill.color = Color.white;
+        yield return new WaitForSeconds(0.07f);
+        if (hpBarFill != null) hpBarFill.color = original;
     }
 
     private const float BarFullWidth = 0.74f;
@@ -230,39 +202,26 @@ public class Enemy : MonoBehaviour
         }
     }
 
-    /// <summary>同色命中倍率。</summary>
-    internal const float SameColorMultiplier = 2.2f;
-    /// <summary>
-    /// 异色倍率。原来是 0.4，等于场上 N 色敌人只有 1/N 打得动，
-    /// 玩家被迫高频切色；提到 0.85 后不切色也能正常输出，切对色是加速而不是生死线。
-    /// </summary>
-    internal const float WrongColorMultiplier = 0.85f;
-
-    /// <summary>按攻击者颜色结算伤害：同色 2.2 倍，异色 0.85 倍。</summary>
-    internal void ApplyRainbowDamage(float baseDamage, int attackerColorIndex)
+    /// <summary>统一受伤入口：每次受击亮血条并闪一下；倍率已在攻击方结算完。</summary>
+    internal void ApplyDamage(float baseDamage)
     {
-        if (ColorIndex < 0) AssignRainbowColor();
-        bool sameColor = attackerColorIndex == ColorIndex;
-        HealthValue -= baseDamage * (sameColor ? SameColorMultiplier : WrongColorMultiplier);
-
-        RainbowGame rainbow = RainbowGame.Instance;
-        if (rainbow != null) rainbow.RegisterHit(sameColor);
-
+        if (baseDamage <= 0f) return;
+        HealthValue -= baseDamage;
         ShowHealthBar();
-        if (sameColor) StartCoroutine(ColorFlash());
-    }
-
-    /// <summary>彩虹波伤害无视颜色，始终全额结算。</summary>
-    internal void ApplyWaveDamage(float amount)
-    {
-        HealthValue -= amount;
-        ShowHealthBar();
+        StartCoroutine(BarFlash());
     }
 
     private void Update()
     {
+        // 沙暴中敌人顺风加速；倍率每帧写入，状态切换自动生效
+        if (pathFinding != null)
+        {
+            float speedMul = DesertGame.Instance != null ? DesertGame.Instance.EnemySpeedMultiplier : 1f;
+            pathFinding.maxSpeed = baseSpeed * speedMul;
+        }
+
         ManagerLocation();
-        UpdateColorVisuals();
+        UpdateVisuals();
 
         if (moveHome)
         {
@@ -286,20 +245,24 @@ public class Enemy : MonoBehaviour
             }
         }
 
-        // 彩虹闯关：用 defeated 防止同一帧重复结算（原逻辑每帧满足 HealthValue<=0 都会触发）
+        // 用 defeated 防止同一帧重复结算（原逻辑每帧满足 HealthValue<=0 都会触发）
         if (HealthValue <= 0 && !defeated)
         {
             defeated = true;
-            RainbowGame rainbow = RainbowGame.Instance;
-            if (rainbow != null) rainbow.RegisterKill(ColorIndex);
 
             LevelManager Manager = FindAnyObjectByType<LevelManager>();
             if (Manager != null)
             {
+                // 击杀回能：平静 3、沙暴 6（风险换收益）
+                int reward = DesertGame.Instance != null ? DesertGame.Instance.KillEnergyReward : 1;
                 if (Manager.TotalRound < Manager.EnergyCap)
                 {
-                    (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
-                    Manager.TotalRound += 1;
+                    Manager.TotalRound = Mathf.Min(Manager.EnergyCap, Manager.TotalRound + reward);
+                    int puffs = Mathf.Min(reward, 2);
+                    for (int i = 0; i < puffs; i++)
+                    {
+                        (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
+                    }
                 }
                 Manager.OnEnemyDefeated();
             }
@@ -380,18 +343,11 @@ public class Enemy : MonoBehaviour
         {
             GetComponent<AudioSource>().Play();
 
-            // 四色轮转：子弹颜色决定伤害倍率，只有同色命中才回能
-            RainbowBullet rainbowBullet = collision.GetComponent<RainbowBullet>();
-            int bulletColor = rainbowBullet != null ? rainbowBullet.ColorIndex : -1;
-            float bulletDamage = rainbowBullet != null ? rainbowBullet.Damage : 5f;
-            ApplyRainbowDamage(bulletDamage, bulletColor);
+            // 子弹伤害在发射时已算好（含合成等级与沙暴远程减半）
+            ProjectileDamage projectile = collision.GetComponent<ProjectileDamage>();
+            float damage = projectile != null ? projectile.Damage : 5f;
+            ApplyDamage(damage);
 
-            LevelManager Manager = FindAnyObjectByType<LevelManager>();
-            if (bulletColor == ColorIndex && Manager != null && Manager.TotalRound < Manager.EnergyCap)
-            {
-                (Instantiate(EffectEnergy, transform.position, EffectEnergy.transform.rotation) as GameObject).transform.SetParent(FindAnyObjectByType<PoolEffect>().transform);
-                Manager.TotalRound += 1;
-            }
             GetComponentInChildren<Animator>().Play("AnimationMaterial");
             Destroy(collision.gameObject);
         }

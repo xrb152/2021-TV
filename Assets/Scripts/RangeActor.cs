@@ -21,15 +21,7 @@ public class RangeActor : MonoBehaviour
 
     [Header("Boolean Manager")]
     private bool isShooting = false;
-    private UnitColor unitColor;   // 放置时定格的自身颜色，锁定目标与子弹都用它
 
-    /// <summary>单位自身颜色；没挂 UnitColor 的旧单位才退回全局当前色。</summary>
-    private int GetUnitColorIndex()
-    {
-        if (unitColor == null) unitColor = GetComponentInParent<UnitColor>();
-        if (unitColor != null) return unitColor.ColorIndex;
-        return RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1;
-    }
     private void Awake()
     {
         animationController = GetComponentInChildren<SkeletonAnimation>();
@@ -62,21 +54,16 @@ public class RangeActor : MonoBehaviour
         GameObject closestEnemy = null;
         float closestDistance = Mathf.Infinity;
         Vector2 characterPosition = firePoint.position;
-        int activeColor = GetUnitColorIndex();
 
         foreach (GameObject enemy in enemies)
         {
             Vector2 enemyPosition = enemy.transform.position;
             float distance = Vector2.Distance(characterPosition, enemyPosition);
 
-            // 四色轮转：同色目标优先锁定，其余敌人按距离作为兜底
-            Enemy enemyComponent = enemy.GetComponent<Enemy>();
-            bool sameColor = enemyComponent != null && enemyComponent.ColorIndex == activeColor;
-            float score = sameColor ? distance : distance + 1000f;
-
-            if (score < closestDistance)
+            // 固定打最近的敌人
+            if (distance < closestDistance)
             {
-                closestDistance = score;
+                closestDistance = distance;
                 closestEnemy = enemy;
             }
         }
@@ -103,17 +90,19 @@ public class RangeActor : MonoBehaviour
             GameObject bullet = Instantiate(bulletPrefab, firePoint.position, Quaternion.AngleAxis(angle, Vector3.forward));
             bullet.transform.SetParent(FindAnyObjectByType<PoolBullet>().transform);
 
-            // 四色轮转：子弹带当前色，同色高伤、异色低伤
-            int shotColor = GetUnitColorIndex();
-            RainbowBullet rainbowBullet = bullet.AddComponent<RainbowBullet>();
-            rainbowBullet.ColorIndex = shotColor;
-            // 沙丘合成塔：子弹伤害按合成等级放大（Lv1 ×1，每级 ×1.6）
+            // 远程子弹：伤害 = 基础 5 × 合成等级 × 沙暴倍率（沙暴中减半）
+            ProjectileDamage projectile = bullet.AddComponent<ProjectileDamage>();
             MergeUnit merge = GetComponentInParent<MergeUnit>();
-            rainbowBullet.Damage = 5f * (merge != null ? merge.DamageMul : 1f);
+            float stormMul = DesertGame.Instance != null ? DesertGame.Instance.RangedDamageMultiplier : 1f;
+            projectile.Damage = 5f * (merge != null ? merge.DamageMul : 1f) * stormMul;
+
             SpriteRenderer bulletSprite = bullet.GetComponent<SpriteRenderer>();
-            if (bulletSprite != null && shotColor >= 0)
+            if (bulletSprite != null)
             {
-                bulletSprite.color = RainbowGame.Palette[shotColor];
+                // 沙暴中被风沙压暗一点，配合减伤给玩家视觉反馈
+                Color tint = DesertGame.BulletColor;
+                if (stormMul < 0.999f) tint = Color.Lerp(tint, new Color(0.62f, 0.50f, 0.34f), 0.6f);
+                bulletSprite.color = tint;
             }
 
             // Set the bullet's velocity to move in the calculated direction

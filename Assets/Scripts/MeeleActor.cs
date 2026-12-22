@@ -36,7 +36,6 @@ public class MeeleActor : MonoBehaviour
 
     private GameObject followingObject;
     private GameObject hittingObject;
-    private UnitColor unitColor;   // 放置时定格的自身颜色，攻击按它结算
 
     private void Awake()
     {
@@ -186,16 +185,10 @@ public class MeeleActor : MonoBehaviour
         yield return new WaitForSeconds(Random.Range(0.5f, 1));
         if (obj != null && obj.GetComponent<Enemy>() != null)
         {
-            // 四色轮转：按单位自身颜色结算（放置时定格），没挂 UnitColor 才退回全局当前色
-            if (unitColor == null) unitColor = GetComponentInParent<UnitColor>();
-            int meleeColor = unitColor != null
-                ? unitColor.ColorIndex
-                : (RainbowGame.Instance != null ? RainbowGame.Instance.CurrentColorIndex : -1);
-
             // 沙丘合成塔：伤害按合成等级放大（Lv1 ×1，每级 ×1.6）
             MergeUnit merge = GetComponentInParent<MergeUnit>();
             float damage = 25f * (merge != null ? merge.DamageMul : 1f);
-            obj.GetComponent<Enemy>().ApplyRainbowDamage(damage, meleeColor);
+            obj.GetComponent<Enemy>().ApplyDamage(damage);
         }
         StartCoroutine(HittingObjects(hittingObject));
     }

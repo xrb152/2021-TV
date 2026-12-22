@@ -5,9 +5,9 @@ using UnityEngine;
 /// 沙丘合成塔：挂在已放置的防守单位上，记录类型、外观索引与合成等级。
 ///
 /// 规则（穿越戈壁沙丘）：
-/// - 同色 + 同型的已放置单位，长按 0.5 秒升 1 级（花掉一次当前档位能量）；
+/// - 按住已放置单位 0.5 秒升 1 级，花费 = 该类型塔的造价（路障 6 / 近战 13 / 远程 30）；
 /// - 升级后换成 PoolAlly 里下一套外观，伤害每级 ×1.6、血量每级 ×1.5，上限 Lv8；
-/// - 四色倍率（同色 2.2 / 异色 0.85）照常结算，升级不会改变单位颜色。
+/// - 升级不改变单位类型，与沙暴玩法相互独立。
 /// </summary>
 public class MergeUnit : MonoBehaviour
 {
@@ -27,6 +27,15 @@ public class MergeUnit : MonoBehaviour
     public static float DamageFor(int level)
     {
         return Mathf.Pow(1.6f, Mathf.Max(0, level - 1));
+    }
+
+    /// <summary>升级花费：按单位类型取初始造价（0 路障 6 / 1 近战 13 / 2 远程 30）。</summary>
+    public static int CostForKind(int kind)
+    {
+        if (kind == 0) return 6;
+        if (kind == 1) return 13;
+        if (kind == 2) return 30;
+        return 10;
     }
 
     /// <summary>血量成长：每级 +50%（1 / 1.5 / 2.25 ...）</summary>

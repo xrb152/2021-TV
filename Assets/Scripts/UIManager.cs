@@ -25,7 +25,7 @@ public class UIManager : MonoBehaviour
     public Image IconRight;
     public Image IconCenter;
 
-    // 选中态描边跟随四色轮盘的当前色，让 UI 与新玩法联动
+    // 选中态描边用沙金色，呼应戈壁主题
     private Image[] selectionFrames;
     private Outline[] selectionOutlines;
 
@@ -44,7 +44,7 @@ public class UIManager : MonoBehaviour
                 outline = selectionFrames[i].gameObject.AddComponent<Outline>();
             }
             outline.effectDistance = new Vector2(6f, 6f);
-            outline.effectColor = RainbowGame.CurrentColor;
+            outline.effectColor = DesertGame.SandGold;
             outline.enabled = false;
             selectionOutlines[i] = outline;
         }
@@ -75,7 +75,7 @@ public class UIManager : MonoBehaviour
             selectionOutlines[i].enabled = selected;
             if (selected)
             {
-                selectionOutlines[i].effectColor = RainbowGame.CurrentColor;
+                selectionOutlines[i].effectColor = DesertGame.SandGold;
             }
         }
     }
